@@ -17,9 +17,17 @@ Railway runs the Node application. Supabase provides Postgres, private evidence 
 
 Application memberships and scope checks are enforced by the server. Supabase dashboard collaborators are separate from app users. Adding an app membership does not send an invitation email or grant access to the Supabase dashboard.
 
+## Application and infrastructure updates
+
+The production service `Atoll-Commons-Operations` follows `main`. A GitHub push deploys the root `Dockerfile`. Railway checks `/api/health` for up to 120 seconds before routing traffic to the release. The service runs one replica in `us-west2` and retries failed starts up to five times. The custom domain routes to port 8080.
+
+[.railway/railway.ts](.railway/railway.ts) describes the production project. Keep the service's Config File path empty. Railway stores all runtime variables separately, including Supabase credentials. The definition leaves them unmanaged.
+
+Application pushes do not apply infrastructure edits. For infrastructure changes, run `npm ci`, link the Railway CLI to **Atoll Commons Operations** in **production**, and run `railway config plan`. Review the intended changes, especially any resource removals. Use `railway config apply` to apply the reviewed configuration and run the plan again to check for differences. See [Railway Infrastructure as Code](https://docs.railway.com/infrastructure-as-code).
+
 ## Railway variables
 
-Create a Railway service from the repository, using the root Dockerfile and `main`. Set these runtime variables:
+Keep these runtime variables on the existing Railway service.
 
 | Variable | Value |
 | --- | --- |

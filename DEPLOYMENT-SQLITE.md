@@ -4,11 +4,11 @@ This is the retained SQLite profile. For the configured Supabase backend, use [D
 
 Target address: **https://ops.atollcommons.org**.
 
-The application is packaged as a standalone Node.js service. Railway builds the root `Dockerfile`; `railway.json` configures the startup health check and one replica. Cloudflare Workers, D1, R2, and the Sites sign-in dispatcher are no longer required at runtime. The retained `.openai/hosting.json` and `wrangler.local.json` describe the original pilot only.
+The application is packaged as a standalone Node.js service. Railway builds the root `Dockerfile`. The [production infrastructure definition](.railway/railway.ts) targets Supabase. A separate SQLite service needs its own persistent volume and health check. Cloudflare Workers, D1, R2, and the Sites sign-in dispatcher are no longer required at runtime. The retained `.openai/hosting.json` and `wrangler.local.json` describe the original pilot only.
 
 ## Before the first deployment
 
-1. Create a Railway service from this repository (or upload it with the Railway CLI). Keep its root directory at the directory containing `Dockerfile` and `railway.json`.
+1. Create a Railway service from this repository (or upload it with the Railway CLI). Keep its root directory at the directory containing `Dockerfile`. Set the health check to `/api/health` with a 120-second timeout and the restart policy to `ON_FAILURE` with five retries.
 2. **Attach a persistent volume at `/data` before starting the service.** Both `atoll.sqlite` and the `files/` directory live there. Do not use the container's temporary filesystem for organizational records. Leave the service at one replica; do not enable serverless sleeping.
 3. Create a Google OAuth **Web application** client. Use only the `openid`, `email`, and `profile` sign-in scopes. Register this exact authorized redirect URI:
 

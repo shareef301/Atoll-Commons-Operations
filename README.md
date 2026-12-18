@@ -21,7 +21,7 @@ A private, server-backed operations workspace based on the supplied Atoll Common
 
 Prepared for **https://ops.atollcommons.org**. Follow [DEPLOYMENT-RAILWAY.md](DEPLOYMENT-RAILWAY.md) for the Supabase connection, administrator account, sign-in delivery, DNS, deployment, and recovery steps.
 
-The root Dockerfile builds a standalone Node server. Railway supplies its port. `railway.json` configures `/api/health`; startup validates configuration and checks Supabase tables and the private evidence bucket. Supabase mode requires no Railway data volume. Database migrations are retained under `supabase/migrations/` and applied separately from app startup. The local SQLite adapter remains available; see [DEPLOYMENT-SQLITE.md](DEPLOYMENT-SQLITE.md).
+Pushes to `main` deploy the root Dockerfile as a standalone Node server. Railway supplies the port and checks `/api/health`. Startup validates configuration, Supabase tables and the private evidence bucket. The [Railway infrastructure definition](.railway/railway.ts) is applied separately from application deployments. Supabase mode requires no Railway data volume. Apply database migrations from `supabase/migrations/` separately from app startup. The [SQLite adapter](DEPLOYMENT-SQLITE.md) remains available for local development.
 
 ## Authentication and access
 
