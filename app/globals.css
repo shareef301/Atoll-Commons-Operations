@@ -30,6 +30,31 @@
 .signin-email label{font-size:14px;color:var(--muted-foreground)}
 .signin-email input{width:100%;padding:12px 14px;border:1px solid #314957;border-radius:8px;background:#102432;color:#edf4f7;font:inherit}
 .signin-email .button{width:100%;justify-content:center}
+.signin-card .brand-symbol{margin-bottom:20px}
+.signin-card .subtitle{line-height:1.5;margin-bottom:22px}
+.signin-card .signin-note{border-top:1px solid #294556;padding-top:18px;margin-top:22px;font-size:13px}
+.signin-method{display:flex;gap:4px;border-radius:10px;background:#0b202f;padding:4px;border:1px solid #2b4657}
+.signin-method button{display:flex;flex:1;align-items:center;justify-content:center;gap:7px;padding:10px 4px;border:0;border-radius:7px;font-size:14px;font-weight:550;color:#aec2ce;background:transparent}
+.signin-method button[aria-pressed=true]{background:#23485a;color:#e3fcf9;box-shadow:0 1px 3px #081c2880}
+.signin-email{gap:9px;margin:20px 0 16px}
+.signin-email label:not(:first-child){margin-top:5px}
+.signin-email input:focus-visible{outline:2px solid #72d7c5;outline-offset:2px}
+.signin-email input::placeholder{color:#90a9ba}
+.signin-email input[readonly]{color:#bad2df}
+.signin-email .button{min-height:46px;margin-top:6px}
+.signin-email .signin-remember{display:flex;align-items:center;gap:10px;color:#c5d8e3;margin:6px 0;cursor:pointer}
+.signin-remember input[type=checkbox]{width:17px;height:17px;margin:0;padding:0;flex:none;accent-color:#6ed4c3}
+.password-input{position:relative}
+.password-input input{padding-right:50px}
+.password-input button{position:absolute;right:5px;top:50%;transform:translateY(-50%)}
+.signin-action{display:block;margin:12px 0;color:#80e0d0;font-size:14px;text-align:center;text-decoration:underline;text-underline-offset:4px}
+.signin-action:hover{color:#cafbf3}
+.signin-success{padding:13px;background:#153c3e;border:1px solid #326361;color:#b6ede3;border-radius:8px;font-size:14px;line-height:1.5}
+.signin-card h1{font-size:clamp(26px,5vw,32px)}
+.signin-card h1+.form-error{margin-top:16px}
+.profile .profile-password{color:#85d7ca;font-size:12px;display:inline-block;line-height:1.5}
+.profile .profile-password:hover{text-decoration:underline}
+@media(max-width:480px){.signin-page{padding:14px}.signin-card{padding:24px 20px}.signin-method button{font-size:13px}.signin-email .signin-remember{font-size:13px}.signin-note svg{flex-shrink:0}}
 
 .document-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:18px}.document-card .file-link{overflow-wrap:anywhere;margin:18px 0}.document-card .card-topline{gap:12px}.record-evidence .file-link{margin:12px 0;overflow-wrap:anywhere}.record-evidence>.button{margin-top:10px}.record-facts dd{overflow-wrap:anywhere}
 

@@ -1,0 +1,48 @@
+import type { CookieOptions } from '@supabase/ssr';
+
+export const browserSession = 'ops_browser_session';
+export const signInIntent = 'ops_signin_intent';
+
+// The SSR library supplies a persistent Max-Age on every token refresh.
+// Keep deletions intact even for people who chose a browser session.
+export function cookieLifetime(options: CookieOptions, remember: boolean): CookieOptions {
+  if (remember || options.maxAge === 0) return options;
+  const session = { ...options };
+  delete session.maxAge;
+  delete session.expires;
+  return session;
+}
+
+export function emailFormValue(form: FormData) {
+  const raw = form.get('email');
+  const email = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  return email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : '';
+}
+
+export function workspaceDestination(value?: string) {
+  try {
+    const path = decodeURIComponent(value || '');
+    if (/^\/#(decisions|communications)\?id=[a-zA-Z0-9-]{1,80}$/.test(path)) return path;
+  } catch { /* Ignore malformed or expired links. */ }
+  return '/';
+}
+
+// A refreshed token has a new issue time. Only the verified authentication
+// method and its original timestamp prove recent access to the mailbox.
+export function recentEmailProof(
+  methods: ReadonlyArray<string | { method: string; timestamp: number }> | undefined,
+  now = Math.floor(Date.now() / 1000),
+) {
+  return methods?.some(entry =>
+    typeof entry === 'object' && entry !== null &&
+    (entry.method === 'otp' || entry.method === 'magiclink') &&
+    Number.isInteger(entry.timestamp) && entry.timestamp <= now + 30 && entry.timestamp >= now - 600
+  ) ?? false;
+}
+
+export function passwordIssue(password: FormDataEntryValue | null, confirmation: FormDataEntryValue | null) {
+  if (typeof password !== 'string' || Array.from(password).length < 15) return 'short';
+  if (new TextEncoder().encode(password).length > 72) return 'long';
+  if (password !== confirmation) return 'mismatch';
+  return null;
+}

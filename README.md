@@ -31,7 +31,9 @@ App tables have RLS enabled and no public/client grants. Only the server credent
 
 Only the configured initial owner may create a workspace. Membership assignments let colleagues sign in with their assigned email; assigning access does not send an email. Formal governance authority is recorded separately. Sample mode lets the system owner explicitly simulate named reviewers.
 
-Email links are supported with PKCE and exact callback URLs. Supabase's default email delivery is limited to project team members and is unsuitable for wider organization use; configure custom SMTP before onboarding colleagues. Google through Supabase can be enabled after configuring its OAuth provider.
+Members can sign in with a password or an email link. Use **Set or reset password** to verify the account by email and save a password with Supabase Auth. The form supports password managers such as Apple Passwords. Select **Keep me signed in on this device** only on trusted devices. Leave it unchecked for browser session cookies and always sign out on shared devices.
+
+Email links use PKCE and exact callback URLs. Open the link in the browser that requested it. Supabase's default email delivery is limited to project team members. Configure custom SMTP before onboarding colleagues. Google through Supabase can be enabled after configuring its OAuth provider.
 
 ## Release scope
 

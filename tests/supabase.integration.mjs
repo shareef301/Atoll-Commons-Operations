@@ -39,12 +39,20 @@ async function start(owner){
 async function stop(){if(server&&server.exitCode===null){const done=once(server,'exit');server.kill('SIGTERM');const timer=setTimeout(()=>server.kill('SIGKILL'),5000);await done;clearTimeout(timer);}}
 try {
   await mkdir(join(app,'dist'),{recursive:true});await cp(resolve('dist/standalone'),join(app,'dist/standalone'),{recursive:true});
-  for(const path of ['server','scripts','drizzle'])await cp(resolve(path),join(app,path),{recursive:true});
+  for(const path of ['server','scripts','drizzle','lib'])await cp(resolve(path),join(app,path),{recursive:true});
   await cp(resolve('package.json'),join(app,'package.json'));
   const owner=await actor(),peer=await actor();await start(owner);checks++;
   assert.equal((await fetch(base+'/api/workspace')).status,401);checks++;
   assert.equal((await fetch(base+'/api/workspace',{headers:{Cookie:peer.cookie}})).status,401);checks++;
-  const signin=await fetch(base+'/signin');assert.equal(signin.status,200);assert.match(await signin.text(),/Email me a sign-in link/);checks++;
+  const signin=await fetch(base+'/signin');assert.equal(signin.status,200);
+  const html=await signin.text();
+  assert.match(html,/current-password/);assert.match(html,/Email link/);assert.match(html,/Set or reset password/);checks++;
+  const passwordSetup=await fetch(base+'/account/password');assert.equal(passwordSetup.status,200);
+  assert.match(await passwordSetup.text(),/Email me a verification link/);checks++;
+  for(const endpoint of ['/auth/password','/auth/set-password']){
+    assert.equal((await fetch(base+endpoint,{method:'POST',headers:{Origin:'https://unrelated.example'}})).status,403);
+  }
+  checks++;
   for(const jwt of [null,owner.jwt]){
     const headers={apikey:process.env.SUPABASE_PUBLISHABLE_KEY,...(jwt?{Authorization:'Bearer '+jwt}:{})};
     for(const table of ['ops_workspaces','ops_memberships','ops_identities']){
