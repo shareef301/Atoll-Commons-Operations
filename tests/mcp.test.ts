@@ -67,7 +67,7 @@ test('reads return only what the projection allows for the signed-in role',async
 test('drafting a resolution through MCP goes through the same rules and stays a draft',async()=>{
  const d=workspace();const c=ctx(session(d,'owner@example.test','System owner'),['ops.read','ops.write']);
  const bad=await call(c,'draft_board_resolution',{title:'Bank account',date:'2026-12-01',kind:'Written resolution',clauses:['Open an account.'],signers:[{email:'stranger@example.test',office:'President'}]});
- assert.equal(bad.isError,true);assert.match(bad.content[0].text,/active workspace login/);
+ assert.equal(bad.isError,true);assert.match(bad.content[0].text,/full name of stranger@example.test/);
  const ok=await call(c,'draft_board_resolution',{title:'Bank account',date:'2026-12-01',kind:'Written resolution',clauses:['Open an account.'],signers:[{email:'lead@example.test',office:'Treasurer'}]});
  assert.equal(ok.isError,undefined);assert.equal(d.resolutions[0].status,'Draft');assert.match(ok.structuredContent.review,/#resolutions\?id=/);
  assert.match(d.audit[0].actor,/via ChatGPT/);assert.equal(d.resolutions[0].history[0].actor,'owner@example.test (via ChatGPT)');

@@ -1,6 +1,6 @@
 import {boundedRequest} from '@/server/http';
 import {session,visible,checkOrigin,responseError,AppError} from '@/db/store';
-import {sendResolution,signResolution,declineSigning} from '@/server/resolutions';
+import {sendResolution,signResolution,declineSigning,resendRequest} from '@/server/resolutions';
 export const dynamic='force-dynamic';
 
 // Sending and signing need storage and PDF work, so they have their own route.
@@ -17,9 +17,10 @@ export async function POST(request:Request,{params}:{params:Promise<{id:string}>
   else if(c.action==='sign'){
    // Behind Railway's proxy the first forwarded address is the client as reported by the proxy.
    const ip=(request.headers.get('x-forwarded-for')||'').split(',')[0].trim().slice(0,64)||'not reported';
-   result=await signResolution(s,id,c,{ip,userAgent:request.headers.get('user-agent')||''},c.operationId);
+   result=await signResolution(s,id,c,{ip,userAgent:request.headers.get('user-agent')||'',channel:'workspace login'},c.operationId);
   }
   else if(c.action==='decline')result=await declineSigning(s,id,c.reason,c.operationId);
+  else if(c.action==='resend')result=await resendRequest(s,id,c.signerId,c.operationId);
   else throw new AppError('Choose an action.');
   return Response.json({...visible(s),...result});
  }catch(e){return responseError(e)}

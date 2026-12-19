@@ -19,7 +19,7 @@ type Tool={name:string;title:string;description:string;inputSchema:Json;annotati
 type View=ReturnType<typeof projectWorkspace>;
 
 class ToolError extends Error{}
-const COLLECTIONS=['projects','milestones','activities','obligations','meetings','members','committee','transactions','donations','assets','reports','submissions','files','rules','cases','decisions','communications','resolutions','letterheads','duesAccounts','duesPayments'] as const;
+const COLLECTIONS=['projects','milestones','activities','obligations','meetings','members','committee','transactions','donations','assets','reports','submissions','files','rules','cases','decisions','communications','resolutions','letterheads','committees','duesAccounts','duesPayments'] as const;
 const SUMMARY_KEYS=['id','title','status','number','code','projectId','owner','reviewer','due','reviewDue','date','type','amount','authority','year','version','kind','body','category','sentAt','completedAt','publishedAt','person','end'];
 const MAX_TEXT=60000;
 
@@ -88,17 +88,18 @@ const tools:Tool[]=[
   }},
  {name:'get_record',title:'Get record',description:'Returns one record in full by type and id.',inputSchema:{type:'object',properties:{collection:collectionEnum,id:{type:'string'}},required:['collection','id'],additionalProperties:false},annotations:readOnly,
   run:(args,view)=>{const r=rows(view,String(args.collection)).find(x=>x.id===args.id);if(!r)throw new ToolError('Record not found or outside your access.');return clean(String(args.collection),r);}},
- {name:'list_signatories',title:'List possible signatories',description:'People with active workspace logins who can be named as signatories on a board resolution. Only available to resolution managers.',inputSchema:{type:'object',properties:{},additionalProperties:false},annotations:readOnly,
-  available:view=>!!view.permissions.resolutions,run:(_a,view)=>({signatories:view.signerDirectory,letterheads:view.data.letterheads.filter(l=>l.status==='Active').map(l=>({id:l.id,title:l.title}))})},
+ {name:'list_signatories',title:'List possible signatories',description:'Workspace users (who sign in the app), the organization\'s committees and their members, and active letterheads, for drafting a board resolution. Anyone else can also be named by email and name; they are emailed a personal signing link when the resolution is sent. Only available to resolution managers.',inputSchema:{type:'object',properties:{},additionalProperties:false},annotations:readOnly,
+  available:view=>!!view.permissions.resolutions,run:(_a,view)=>({signatories:view.signerDirectory,committees:view.data.committees.filter(c=>c.status==='Active').map(c=>({id:c.id,title:c.title,members:c.members.map((m:Json)=>({name:m.name,email:m.email,office:m.office}))})),letterheads:view.data.letterheads.filter(l=>l.status==='Active').map(l=>({id:l.id,title:l.title}))})},
  {name:'draft_board_resolution',title:'Draft a board resolution',write:true,
-  description:'Saves a DRAFT board resolution for review in the app. It is not sent or signed: a person must preview the PDF and send it for signature in the app, and each signatory signs from their own login. Use list_signatories for valid signatory emails.',
-  inputSchema:{type:'object',properties:{title:{type:'string'},body:{type:'string',enum:governingBodies},kind:{type:'string',enum:passageKinds,description:'"Meeting" requires meetingId'},date:{type:'string',description:'YYYY-MM-DD'},meetingId:{type:'string'},decisionId:{type:'string'},letterheadId:{type:'string'},preamble:{type:'string'},
+  description:'Saves a DRAFT board resolution for review in the app. It is not sent or signed: a person must preview the PDF and send it for signature in the app. Workspace users sign from their own login; other signatories are emailed a personal link. Use list_signatories for committees and known people.',
+  inputSchema:{type:'object',properties:{title:{type:'string'},body:{type:'string',enum:governingBodies,description:'Ignored when committeeId is given'},committeeId:{type:'string',description:'Resolution of this committee (from list_signatories)'},kind:{type:'string',enum:passageKinds,description:'"Meeting" requires meetingId'},date:{type:'string',description:'YYYY-MM-DD'},meetingId:{type:'string'},decisionId:{type:'string'},letterheadId:{type:'string'},preamble:{type:'string'},
    recitals:{type:'array',items:{type:'string'},description:'WHEREAS paragraphs'},clauses:{type:'array',items:{type:'string'},minItems:1,description:'RESOLVED clauses, one per item'},
-   signers:{type:'array',minItems:1,items:{type:'object',properties:{email:{type:'string'},office:{type:'string'}},required:['email','office'],additionalProperties:false}},sequential:{type:'boolean'}},
+   particulars:{type:'array',items:{type:'string'},description:'Optional details table rows, each "Label: value"'},closing:{type:'string',description:'Optional closing paragraphs'},stampBox:{type:'boolean',description:'Leave space for the official stamp'},
+   signers:{type:'array',minItems:1,items:{type:'object',properties:{email:{type:'string'},name:{type:'string',description:'Full name; required for people without a workspace login'},office:{type:'string'}},required:['email','office'],additionalProperties:false}},sequential:{type:'boolean'}},
    required:['title','date','kind','clauses','signers'],additionalProperties:false},
   annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:false,openWorldHint:false},available:view=>!!view.permissions.resolutions,
   run:async(args,_view,ctx,session)=>{
-   const result=await ctx.runCommand(session,{type:'resolution_save',title:args.title,body:args.body,kind:args.kind,date:args.date,meetingId:args.meetingId,decisionId:args.decisionId,letterheadId:args.letterheadId,preamble:args.preamble,recitals:args.recitals||[],clauses:args.clauses,signers:args.signers,sequential:args.sequential===true});
+   const result=await ctx.runCommand(session,{type:'resolution_save',title:args.title,body:args.body,kind:args.kind,date:args.date,meetingId:args.meetingId,decisionId:args.decisionId,letterheadId:args.letterheadId,committeeId:args.committeeId,preamble:args.preamble,recitals:args.recitals||[],clauses:args.clauses,particulars:args.particulars||[],closing:args.closing,stampBox:args.stampBox===true,signers:args.signers,sequential:args.sequential===true});
    return {id:result.id,status:'Draft',message:result.message,review:ctx.origin+'/#resolutions?id='+result.id,next:'Open the link to preview the PDF and send it for signature. Signing is never done through this connector.'};
   }},
  {name:'create_project_proposal',title:'Create a project proposal',write:true,

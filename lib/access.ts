@@ -39,6 +39,11 @@ export function projectWorkspace(s:AccessSession){let d=structuredClone(normaliz
  const resolutionManager=isResolutionManager(s.data,resolutionActor(s));
  d.resolutions=visibleResolutions(s.data,resolutionActor(s));
  d.letterheads=resolutionManager?structuredClone(s.data.letterheads||[]):[];
+ d.committees=resolutionManager?structuredClone(s.data.committees||[]):[];
+ // Each person sees only their own saved signature.
+ d.savedSignatures=(s.data.savedSignatures||[]).filter(x=>x.email===s.user.email.toLowerCase()&&s.access.role!=='Disabled').map(x=>({...x}));
+ // A queued signature email's payload holds the signer's personal link.
+ d.mailOutbox=d.mailOutbox.map(j=>{if(j.kind!=='signature')return j;const copy={...j};delete copy.payload;delete copy.linkNonce;return copy;});
  const resolutionFiles=s.data.files.filter(f=>String(f.scope||'').startsWith('resolution:')&&fileAccess(s,f));
  d.files=[...d.files.filter(f=>!String(f.scope||'').startsWith('resolution:')&&f.scope!=='signature'),...resolutionFiles];
  const signerDirectory=resolutionManager?s.members.filter((m:any)=>m.role!=='Disabled').map((m:any)=>({email:m.email,name:m.name,role:m.role})):[];
