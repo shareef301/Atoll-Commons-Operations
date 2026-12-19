@@ -13,7 +13,7 @@ test('failed batches roll back every record and migrations survive reopening',as
   await assert.rejects(()=>db!.batch([db!.prepare("INSERT INTO workspaces VALUES ('w','owner@example.test','{}',0,'now')"),db!.prepare("INSERT INTO memberships VALUES ('m','missing','a@example.test','A','Observer','[]',0,'')")]));
   assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM workspaces').first<{n:number}>())!.n,0);
   db.close();db=new RecordStore(join(directory,'test.sqlite'));
-  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM app_migrations').first<{n:number}>())!.n,2);
+  assert.equal((await db.prepare('SELECT COUNT(*) AS n FROM app_migrations').first<{n:number}>())!.n,3);
  }finally{db?.close();await rm(directory,{recursive:true,force:true})}
 });
 test('opaque evidence keys cannot escape storage and retain exact bytes',async()=>{

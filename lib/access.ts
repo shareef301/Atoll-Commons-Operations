@@ -1,11 +1,16 @@
 import {seedData,normalizeWorkspace,type WorkspaceData} from './model.ts';
 import {governancePermissions,publicMemberUpdates} from './governance.ts';
+import {isResolutionManager,visibleResolutions,resolutionFileAccess} from './resolutions.ts';
 export type AccessSession={data:WorkspaceData;revision:number;access:{name:string;email:string;role:string;projects:string;governance:number};user:{displayName:string;email:string};members:any[]};
 export const governanceAccess=(s:AccessSession)=>governancePermissions(s.data,{name:s.access.name,role:s.access.role,email:s.user.email});
 export const fullAccess=(s:AccessSession)=>s.access.role==='System owner'||s.access.role==='Compliance secretary';
 export const projectAccess=(s:AccessSession,id:string)=>fullAccess(s)||JSON.parse(s.access.projects).includes(id);
 export function canCollection(s:AccessSession,c:string,write=false){if(['General member','Disabled'].includes(s.access.role))return false;if(fullAccess(s))return true;if(['Project lead','Project participant','Project sponsor','Continuity deputy'].includes(s.access.role))return ['projects','milestones','activities','cases','files'].includes(c);if(s.access.role==='Treasurer')return ['transactions','donations','assets','reports','files'].includes(c);if(['Auditor','Approver','Observer'].includes(s.access.role))return !write&&['projects','milestones','activities','reports','files','obligations'].includes(c);return false}
-export function fileAccess(s:AccessSession,f:any,write=false){if(['General member','Disabled'].includes(s.access.role))return false;const p=governanceAccess(s);if(f.scope==='dues')return write?p.duesWrite:p.dues;if(f.scope==='exco')return p.governance;if(p.exco&&['governance','compliance','organization'].includes(f.scope)&&!f.projectId)return true;if(fullAccess(s))return true;if(f.projectId)return projectAccess(s,f.projectId)&&(!write||['Project lead','Project participant','Project sponsor','Continuity deputy'].includes(s.access.role));if(s.access.role==='Treasurer'&&f.scope==='finance')return true;const scope=JSON.parse(s.access.projects);if(f.scope?.startsWith('report:')&&scope.includes(f.scope.slice(7)))return !write||s.access.role==='Approver';if(!write&&['Approver','Auditor','Observer'].includes(s.access.role))return s.data.reports.some(r=>scope.includes(r.id)&&(r.exportId===f.id||r.approvals?.some((a:any)=>a.fileId===f.id)||r.versions?.some((v:any)=>v.exportId===f.id||v.snapshot.approvals?.some((a:any)=>a.fileId===f.id)||v.snapshot.acceptedResults?.some((m:any)=>m.fileId===f.id)||v.snapshot.transactions?.some((t:any)=>t.fileId===f.id))));return false}
+const resolutionActor=(s:AccessSession)=>({name:s.access.name,role:s.access.role,email:s.user.email});
+export function fileAccess(s:AccessSession,f:any,write=false){if(s.access.role==='Disabled')return false;
+ // Signature images are never downloadable; resolution PDFs follow the resolution's own audience.
+ if(f.scope==='signature'||String(f.scope||'').startsWith('resolution:'))return !write&&resolutionFileAccess(s.data,resolutionActor(s),f);
+ if(s.access.role==='General member')return false;const p=governanceAccess(s);if(f.scope==='dues')return write?p.duesWrite:p.dues;if(f.scope==='exco')return p.governance;if(p.exco&&['governance','compliance','organization'].includes(f.scope)&&!f.projectId)return true;if(fullAccess(s))return true;if(f.projectId)return projectAccess(s,f.projectId)&&(!write||['Project lead','Project participant','Project sponsor','Continuity deputy'].includes(s.access.role));if(s.access.role==='Treasurer'&&f.scope==='finance')return true;const scope=JSON.parse(s.access.projects);if(f.scope?.startsWith('report:')&&scope.includes(f.scope.slice(7)))return !write||s.access.role==='Approver';if(!write&&['Approver','Auditor','Observer'].includes(s.access.role))return s.data.reports.some(r=>scope.includes(r.id)&&(r.exportId===f.id||r.approvals?.some((a:any)=>a.fileId===f.id)||r.versions?.some((v:any)=>v.exportId===f.id||v.snapshot.approvals?.some((a:any)=>a.fileId===f.id)||v.snapshot.acceptedResults?.some((m:any)=>m.fileId===f.id)||v.snapshot.transactions?.some((t:any)=>t.fileId===f.id))));return false}
 export function projectWorkspace(s:AccessSession){let d=structuredClone(normalizeWorkspace(s.data)),p=governanceAccess(s);
  if(!fullAccess(s)){
   for(const key of Object.keys(d)){if(Array.isArray((d as any)[key])&&!canCollection(s,key))(d as any)[key]=[];}
@@ -30,6 +35,13 @@ export function projectWorkspace(s:AccessSession){let d=structuredClone(normaliz
   const updates=d.communications;d=seedData();d.mode=s.data.mode;for(const key of Object.keys(d))if(Array.isArray((d as any)[key]))(d as any)[key]=[];d.communications=updates;
   const o=s.data.organization;d.organization={name:o.name,dhivehi:o.dhivehi,registration:o.registration,registeredAt:o.registeredAt,year:o.year,mira:'',address:o.address,timezone:o.timezone,email:o.email,website:o.website};
  }
+ // Resolutions: managers see all; signers see only sent resolutions addressed to them.
+ const resolutionManager=isResolutionManager(s.data,resolutionActor(s));
+ d.resolutions=visibleResolutions(s.data,resolutionActor(s));
+ d.letterheads=resolutionManager?structuredClone(s.data.letterheads||[]):[];
+ const resolutionFiles=s.data.files.filter(f=>String(f.scope||'').startsWith('resolution:')&&fileAccess(s,f));
+ d.files=[...d.files.filter(f=>!String(f.scope||'').startsWith('resolution:')&&f.scope!=='signature'),...resolutionFiles];
+ const signerDirectory=resolutionManager?s.members.filter((m:any)=>m.role!=='Disabled').map((m:any)=>({email:m.email,name:m.name,role:m.role})):[];
  delete (d as any).operations;
- return {data:d,revision:s.revision,user:{name:s.user.displayName,email:s.user.email,role:s.access.role,governance:!!s.access.governance},members:fullAccess(s)?s.members:[],permissions:{full:fullAccess(s),finance:fullAccess(s)||s.access.role==='Treasurer',...p,mailConfigured:false}};
+ return {data:d,revision:s.revision,user:{name:s.user.displayName,email:s.user.email,role:s.access.role,governance:!!s.access.governance},members:fullAccess(s)?s.members:[],signerDirectory,permissions:{full:fullAccess(s),finance:fullAccess(s)||s.access.role==='Treasurer',...p,resolutions:resolutionManager,mailConfigured:false}};
 }

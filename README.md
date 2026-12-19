@@ -16,6 +16,8 @@ A private, server-backed operations workspace based on the supplied Atoll Common
 - ZIP packages include printable HTML, CSV finance schedules, JSON source snapshots, supporting evidence and a checksum manifest. Public membership summaries omit personal identifiers.
 - Optimistic concurrency checks and bounded operation-id deduplication prevent stale overwrites and repeated normal record actions.
 - Responsive interface and `dir="auto"` text entry for mixed English/Dhivehi content.
+- Board resolutions drafted on an uploaded letterhead, sent as a locked SHA-256-fingerprinted PDF, signed in-app (drawn or typed, sequential or parallel) by authenticated signatories, and completed with the signatures stamped onto the sent PDF plus a certificate of completion. See [docs/resolutions-and-mcp.md](docs/resolutions-and-mcp.md).
+- Optional MCP server for ChatGPT at `/api/mcp` with built-in OAuth 2.1. Each person connects with their own sign-in and sees only what their role allows in the app.
 
 ## Railway deployment
 
@@ -65,5 +67,7 @@ Legal thresholds and sample dates are configurations from the user-supplied base
 See the deployment guide for backup, restore, and non-destructive import of original pilot records. Local data, backups and secrets are excluded from source and container build context.
 
 Milestone popup browser checks passed for active/completed records, evidence expansion, nested review-form cancellation, close-button and Escape behavior. The Railway adapter is tested separately through its built server. Real member email delivery, optional Google sign-in, and Railway/DNS deployment require their final service configuration.
+
+The remote MCP connector (`MCP_ENABLED=true`) is documented in [docs/resolutions-and-mcp.md](docs/resolutions-and-mcp.md). Apply `supabase/migrations/20261219120000_mcp_oauth.sql` before enabling it.
 
 The WebMCP surface exposes `list_projects`, `open_milestone`, and `create_project` through the same application state and authenticated server actions. Registration is feature-detected; this integration is not claimed independently verified.

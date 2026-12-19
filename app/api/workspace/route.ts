@@ -1,9 +1,8 @@
 import {validateAccessLink} from '@/lib/governance';
-import {mailConfigured} from '@/server/mail-config.mjs';
 import {membership,workspace,switchWorkspace,assignAccess} from '@/server/records.mjs';
 import {readCommand} from '@/server/http';
-import {session,save,visible,checkOrigin,responseError,AppError,db,fullAccess,fileAccess} from '@/db/store';
-import {applyCommand,type Actor} from '@/lib/domain';
+import {session,visible,checkOrigin,responseError,AppError} from '@/db/store';
+import {runWorkspaceCommand} from '@/server/commands';
 import {uid,now,seedData,addDays,type WorkspaceData} from '@/lib/model';
 export const dynamic='force-dynamic';
 export async function GET(){try{const s=await session();return Response.json(visible(s),{headers:{'Cache-Control':'no-store'}})}catch(e){return responseError(e)}}
@@ -38,8 +37,5 @@ export async function POST(request:Request){try{checkOrigin(request);const s=awa
   if(!saved)throw new AppError('Another change was saved first. Refresh and try again.',409);
   return Response.json({...visible(await session()),message:'Access assigned. This person can now sign in with the assigned email; no invitation was sent.'});
  }
- const evidenceId=c.fileId||c.values?.fileId;if(evidenceId){const evidence=s.data.files.find(f=>f.id===evidenceId);if(!evidence||!fileAccess(s,evidence))throw new AppError('Evidence is outside your authorized scope.',403);}
- const actor:Actor={name:s.user.displayName,email:s.user.email,role:s.access.role,governance:!!s.access.governance,projects:JSON.parse(s.access.projects),mailConfigured:mailConfigured()};
- let result;try{result=applyCommand(s.data,c,actor)}catch(e){throw new AppError(e instanceof Error?e.message:'This action is invalid.')}
- await save(s,c.operationId);return Response.json({...visible(s),...result});
+ const result=await runWorkspaceCommand(s,c,c.operationId);return Response.json({...visible(s),...result});
  }catch(e){return responseError(e)}}

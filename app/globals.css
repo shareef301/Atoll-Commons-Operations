@@ -66,5 +66,37 @@
 .organization-logo{width:100%;max-width:210px;height:auto;background:#f2f7f5;border-radius:6px;padding:9px}.brand:has(.organization-logo){padding-left:20px;padding-right:20px}
 
 /* Private governance workflows and the simpler member reading experience. */
-.workflow-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:24px 0}.workflow-stats>div{background:var(--surface,#122c3b);border:1px solid var(--border,#2d4652);border-radius:12px;padding:24px}.workflow-stats strong{display:block;font-size:28px;line-height:1.4}.workflow-stats span{display:block;margin-top:8px;color:var(--muted,#9fb5ba);font-size:14px}.workflow-toolbar{display:flex;gap:14px;align-items:center;justify-content:space-between;margin:24px 0}.workflow-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:16px;margin-top:24px}.workflow-card{text-align:start;color:inherit;width:100%;cursor:pointer}.workflow-card:hover{border-color:#67cbbb}.workflow-card h2{margin:18px 0 10px}.workflow-card p{color:var(--muted,#9fb5ba);line-height:1.65}.workflow-card-footer{display:flex;justify-content:space-between;gap:20px;margin-top:24px;color:var(--muted,#9fb5ba);font-size:13px}.workflow-message{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.8;font-size:16px;margin:24px 0}.workflow-person{display:flex;align-items:start;justify-content:space-between;gap:16px;padding:16px 0;border-bottom:1px solid var(--border,#2d4652);overflow-wrap:anywhere}.workflow-person small{display:block;margin-top:5px;color:var(--muted,#9fb5ba);line-height:1.5}.workflow-person p{margin-top:8px}.workflow-recipient-list{max-height:280px;overflow:auto}.response-buttons{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:20px}.response-buttons .button{min-height:48px}.email-preview{background:#fff;color:#15332f;border-radius:12px;padding:28px;margin:24px 0}.email-preview-brand{font-weight:700;color:#327669;letter-spacing:.04em;margin-bottom:20px}.email-preview h2{color:#15332f}.email-preview .workflow-message{margin-bottom:0}.workflow-stats+.notice{margin-bottom:20px}
+.workflow-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:24px 0}.workflow-stats>div{background:var(--surface,#122c3b);border:1px solid var(--border,#2d4652);border-radius:12px;padding:24px}.workflow-stats strong{display:block;font-size:28px;line-height:1.4}.workflow-stats span{display:block;margin-top:8px;color:var(--muted,#9fb5ba);font-size:14px}.workflow-toolbar{display:flex;gap:14px;align-items:center;justify-content:space-between;margin:24px 0}.workflow-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:16px;margin-top:24px}.workflow-card{text-align:start;color:inherit;width:100%;cursor:pointer}.workflow-card:hover{border-color:#67cbbb}.workflow-card h2{margin:18px 0 10px}.workflow-card p{color:var(--muted,#9fb5ba);line-height:1.65}.workflow-card-footer{display:flex;justify-content:space-between;gap:20px;margin-top:24px;color:var(--muted,#9fb5ba);font-size:13px}.workflow-message{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.8;font-size:16px;margin:24px 0}.workflow-person{display:flex;align-items:start;justify-content:space-between;gap:16px;padding:16px 0;border-bottom:1px solid var(--border,#2d4652);overflow-wrap:anywhere}.workflow-person small{display:block;margin-top:5px;color:#9fb5ba;line-height:1.5}.workflow-person p{margin-top:8px}.workflow-recipient-list{max-height:280px;overflow:auto}.response-buttons{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:20px}.response-buttons .button{min-height:48px}.email-preview{background:#fff;color:#15332f;border-radius:12px;padding:28px;margin:24px 0}.email-preview-brand{font-weight:700;color:#327669;letter-spacing:.04em;margin-bottom:20px}.email-preview h2{color:#15332f}.email-preview .workflow-message{margin-bottom:0}.workflow-stats+.notice{margin-bottom:20px}
 @media(max-width:680px){.workflow-stats{grid-template-columns:1fr;gap:10px}.workflow-stats>div{padding:18px}.workflow-stats strong{font-size:24px}.workflow-toolbar{align-items:stretch;flex-direction:column}.workflow-person{flex-wrap:wrap}.workflow-card .card-topline{align-items:flex-start;gap:12px;flex-wrap:wrap}.email-preview{padding:20px}}
+
+/* Board resolutions */
+.native-field{width:100%;border:1px solid #3c5d6f;background:#102a3b;border-radius:5px;color:#e1edf1;padding:11px 12px;font:inherit;font-size:15px;min-width:0}
+.signer-row{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto;gap:10px;align-items:center}
+.signer-row>input{width:100%;border:1px solid #3c5d6f;background:#102a3b;border-radius:5px;color:#e1edf1;padding:11px 12px;font:inherit;font-size:15px;min-width:0}
+.resolution-paper{background:#fff;color:#15332f;border-radius:10px;padding:30px 32px;margin:22px 0;font-size:15px;line-height:1.65}
+.resolution-paper .resolution-org{font-weight:700;color:#14685d;font-size:18px;border-bottom:2px solid #14685d;padding-bottom:10px;margin-bottom:18px}
+.resolution-paper h3{text-align:center;text-transform:uppercase;letter-spacing:.06em;color:#14685d;font-size:14px;margin:0}
+.resolution-paper h2{text-align:center;color:#15332f;font-size:18px;margin:4px 0 18px}
+.resolution-paper dl{display:grid;gap:2px;margin:0 0 16px;padding-bottom:12px;border-bottom:1px solid #d7e1e5;font-size:14px}
+.resolution-paper dl div{display:flex;gap:6px}.resolution-paper dt{font-weight:700}.resolution-paper dd{margin:0}
+.resolution-paper p{margin:0 0 10px;white-space:pre-wrap}
+.resolution-paper ol{margin:0;padding-left:22px}.resolution-paper li{margin-bottom:8px}
+.sign-callout{border-color:#63cfbd}
+.metadata.hash{overflow-wrap:anywhere;font-family:ui-monospace,Menlo,monospace;font-size:11px;margin:2px 0 12px}
+.signature-pad-wrap{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.signature-pad{width:100%;height:180px;background:#fff;border-radius:8px;border:2px dashed #7f9fae;touch-action:none;cursor:crosshair}
+.typed-signature-preview{background:#fff;color:#0d2a73;border-radius:8px;padding:14px 18px;min-height:64px;font:italic 700 34px/1.2 "Times New Roman",Times,serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.checkbox-field.consent{align-items:flex-start;margin-top:18px;line-height:1.5}
+.checkbox-field input[type=checkbox]{width:18px;height:18px;flex:none;margin-top:2px;accent-color:#63cfbd}
+@media(max-width:680px){.signer-row{grid-template-columns:1fr auto}.signer-row>input{grid-column:1/2}.resolution-paper{padding:20px 18px}}
+
+/* OAuth consent and connected apps */
+.consent-card{max-width:520px}
+.consent-list{list-style:none;padding:0;margin:20px 0;display:grid;gap:12px}
+.consent-list li{display:flex;gap:12px;align-items:flex-start;color:#c6d9e1;line-height:1.55;font-size:15px}
+.consent-list li>svg{flex:none;margin-top:3px;color:#63cfbd}
+.consent-list li>span{flex:1}
+.consent-card code{overflow-wrap:anywhere;color:#e7eef2}
+.signer-fieldset{border:0;padding:0;margin:0;min-width:0}
+.signer-fieldset legend{margin-bottom:8px;padding:0}
+.profile div>.profile-password{display:block}

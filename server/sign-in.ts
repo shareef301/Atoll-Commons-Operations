@@ -41,7 +41,9 @@ export function emailLoginCode(value: string) {
 export function workspaceDestination(value?: string) {
   try {
     const path = decodeURIComponent(value || '');
-    if (/^\/#(decisions|communications)\?id=[a-zA-Z0-9-]{1,80}$/.test(path)) return path;
+    if (/^\/#(decisions|communications|resolutions)\?id=[a-zA-Z0-9-]{1,80}$/.test(path)) return path;
+    // Return to an OAuth consent screen (an MCP client such as ChatGPT connecting).
+    if (/^\/oauth\/authorize\?[A-Za-z0-9._~%&=+:/-]{1,1800}$/.test(path) && !path.includes('//', 1)) return path;
   } catch { /* Ignore malformed or expired links. */ }
   return '/';
 }
