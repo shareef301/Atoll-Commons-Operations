@@ -42,6 +42,11 @@
 .signin-email input::placeholder{color:#90a9ba}
 .signin-email input[readonly]{color:#bad2df}
 .signin-email .button{min-height:46px;margin-top:6px}
+.signin-microsoft{margin:-5px 0 18px}
+.signin-microsoft .button{min-height:46px;gap:12px;background:#fff;color:#333;border:1px solid #8c8c8c;font:600 15px/1.3 "Segoe UI",system-ui,sans-serif}
+.signin-microsoft .button:hover:not(:disabled){background:#f2f2f2}
+.signin-microsoft .button:focus-visible{outline:2px solid #80e0d0;outline-offset:3px}
+.signin-microsoft svg{flex:none}
 .signin-email .signin-remember{display:flex;align-items:center;gap:10px;color:#c5d8e3;margin:6px 0;cursor:pointer}
 .signin-remember input[type=checkbox]{width:17px;height:17px;margin:0;padding:0;flex:none;accent-color:#6ed4c3}
 .password-input{position:relative}

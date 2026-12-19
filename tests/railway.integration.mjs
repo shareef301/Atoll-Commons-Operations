@@ -52,7 +52,7 @@ try {
   const signin=await fetch(base+'/signin');assert.equal(signin.status,200);assert.match(await signin.text(),/Continue with Google/);assert.equal(signin.headers.get('x-frame-options'),'DENY');checks++;
   const denied=await fetch(base+'/api/workspace',{headers:{'oai-authenticated-user-id':'spoof','oai-authenticated-user-email':owner}});assert.equal(denied.status,401);checks++;
   const dev=await fetch(base+'/auth/development',{method:'POST',headers:{Origin:origin},redirect:'manual'});assert.equal(dev.status,404);checks++;
-  for(const url of ['/auth/password','/auth/set-password']){
+  for(const url of ['/auth/password','/auth/set-password','/auth/microsoft']){
     const response=await fetch(base+url,{method:'POST',headers:{Origin:origin},redirect:'manual'});
     assert.equal(response.status,404);
   }

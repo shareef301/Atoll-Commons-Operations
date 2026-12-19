@@ -53,6 +53,8 @@ Select **Keep me signed in on this device** on a trusted device to persist the s
 
 Supabase's built-in SMTP is limited to project team members and a small rate limit. Configure **Authentication → Emails → SMTP Settings** with your mail provider before onboarding other app users. Your email service supplies SMTP credentials and a verified sender. See [Supabase SMTP setup](https://supabase.com/docs/guides/auth/auth-smtp).
 
+For Microsoft sign-in, follow the [Atoll Commons Microsoft setup guide](docs/microsoft-sign-in.md). The sign-in page checks the Supabase Azure provider setting automatically. The Entra client secret belongs only in Supabase.
+
 For Google sign-in, configure Google in Supabase **Authentication → Sign In / Providers**, register `https://ptltikcttzlpcesczcve.supabase.co/auth/v1/callback` with the Google OAuth web client, and set `SUPABASE_GOOGLE_ENABLED=true` in Railway. The app's callback is already allowlisted. The old direct-Google `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` variables are not used in Supabase mode.
 
 No real administrator account, sign-in email, SMTP service, or Google OAuth client is created automatically. The initial administrator email and delivery credentials must be supplied by the organization.

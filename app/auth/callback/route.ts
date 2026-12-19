@@ -10,11 +10,12 @@ export const dynamic = 'force-dynamic';
 export async function GET(request:Request) {
   if(process.env.AUTH_MODE==='supabase'){
     const intent=(await cookies()).get(signInIntent)?.value;
-    const remember=intent !== 'login-session' && intent !== 'setup-session';
+    const microsoft=intent === 'microsoft-session' || intent === 'microsoft-remember';
+    const remember=intent !== 'login-session' && intent !== 'setup-session' && intent !== 'microsoft-session';
     const client=await authClient(remember);
     const code=new URL(request.url).searchParams.get('code');
     if(!code || (await client.auth.exchangeCodeForSession(code)).error) {
-      return authRedirect('/signin?error=signin');
+      return authRedirect(microsoft ? '/signin?error=microsoft' : '/signin?error=signin');
     }
     if(!await verifiedAccount(client)){
       await client.auth.signOut({scope:'local'});

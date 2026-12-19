@@ -49,7 +49,7 @@ try {
   assert.match(html,/current-password/);assert.match(html,/Email link/);assert.match(html,/Set or reset password/);checks++;
   const passwordSetup=await fetch(base+'/account/password');assert.equal(passwordSetup.status,200);
   assert.match(await passwordSetup.text(),/Email me a verification link/);checks++;
-  for(const endpoint of ['/auth/password','/auth/set-password']){
+  for(const endpoint of ['/auth/password','/auth/set-password','/auth/microsoft']){
     assert.equal((await fetch(base+endpoint,{method:'POST',headers:{Origin:'https://unrelated.example'}})).status,403);
   }
   checks++;

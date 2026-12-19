@@ -17,8 +17,11 @@ export function PasswordField({ create = false }: { create?: boolean }) {
   </div>;
 }
 
-export function SignInForm({ setup = false, email }: { setup?: boolean; email?: string }) {
+export function SignInForm({ setup = false, email, microsoft = false }: {
+  setup?: boolean; email?: string; microsoft?: boolean;
+}) {
   const [link, setLink] = useState(setup);
+  const [remember, setRemember] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -86,7 +89,8 @@ export function SignInForm({ setup = false, email }: { setup?: boolean; email?: 
       </>}
       {setup && <input name="purpose" type="hidden" value="password" />}
       <label className="signin-remember">
-        <input name="remember" type="checkbox" value="yes" disabled={busy} />
+        <input name="remember" type="checkbox" value="yes" disabled={busy}
+          checked={remember} onChange={event => setRemember(event.currentTarget.checked)} />
         Keep me signed in on this device
       </label>
       <button className="button primary" type="submit" disabled={busy || (link && waitSeconds > 0)}>
@@ -96,6 +100,18 @@ export function SignInForm({ setup = false, email }: { setup?: boolean; email?: 
       {link && message && <output className="signin-success">{message}</output>}
       {error && <p role="alert" className="form-error">{error}</p>}
     </form>
+    {!setup && microsoft && <form className="signin-microsoft" action="/auth/microsoft" method="post">
+      <input type="hidden" name="remember" value={remember ? 'yes' : 'no'} />
+      <button className="button" type="submit" disabled={busy}>
+        <svg width="20" height="20" viewBox="0 0 21 21" aria-hidden="true" focusable="false">
+          <path fill="#f25022" d="M0 0h10v10H0z" />
+          <path fill="#7fba00" d="M11 0h10v10H11z" />
+          <path fill="#00a4ef" d="M0 11h10v10H0z" />
+          <path fill="#ffb900" d="M11 11h10v10H11z" />
+        </svg>
+        Sign in with Microsoft
+      </button>
+    </form>}
     {!setup && <Link prefetch={false} className="signin-action" href="/account/password">Set or reset password</Link>}
   </>;
 }
