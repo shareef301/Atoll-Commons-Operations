@@ -6,18 +6,28 @@
 
 | Action | Who |
 | --- | --- |
-| Draft, edit, preview, send, void; manage letterheads | System owner, Compliance secretary, current ExCo seat holders |
-| Read and sign | Each named signatory, from their own login, once the resolution is sent |
+| Draft, edit, preview, send, void, resend; manage committees and letterheads | System owner, Compliance secretary, current ExCo seat holders |
+| Read and sign | Each named signatory once the resolution is sent: workspace users from their own login, anyone else from the personal link emailed to them |
+| See or reuse a saved signature | Only its owner |
 | Download the sent/signed PDF | Managers, and the resolution's own signatories |
 | Download signature images | Nobody (they are only used to stamp the PDF) |
 
 **Flow**
 
 1. *Letterheads* tab: upload a PDF letterhead (page 1 is drawn behind every page), or a PNG/JPEG used as a full page or a header band. Set the margins in mm.
-2. *New resolution*: title, governing body, meeting or written resolution, WHEREAS recitals, RESOLVED clauses (one per line), signatories (people with an active login) and an optional signing order. You can also start from a finalized meeting ("Prepare signed resolution") or a recorded ExCo decision.
-3. *Preview PDF* renders a watermarked draft. *Send for signature* renders the final PDF, stores it privately, records its SHA-256 and locks the wording.
-4. Signatories see it under *Resolutions → Awaiting my signature*, and are emailed a link when production email is configured. They draw or type a signature and confirm consent, or they decline with a reason.
-5. After the last signature, the signatures are stamped onto the **exact sent PDF**, and a certificate of completion is appended. The certificate contains the sent-document hash, each signer's account, time, IP and device, the signature-image hashes and the event history. Both PDFs stay in the evidence store and are included in backups.
+2. *Committees* tab: create the Executive Committee (or any other committee) and add its members. *Import current officers* copies the officers from Governance → Committee, using the email from their login or member profile. Members can be workspace users or anyone with an email address.
+3. *New resolution*:
+   - Subject, the committee or body passing it, meeting or written resolution, WHEREAS recitals and RESOLVED clauses (one per line).
+   - An optional details table ("Label: value" per line) and closing paragraphs, and an optional space for the official stamp.
+   - Signatories: *Add everyone from a committee*, or pick or type people one by one, with an optional signing order. You can also start from a finalized meeting ("Prepare signed resolution") or a recorded ExCo decision.
+4. *Preview PDF* renders a watermarked draft. *Send for signature* renders the final PDF, stores it privately, records its SHA-256 and locks the wording.
+5. Signatories see it under *Resolutions → Awaiting my signature*, and are emailed a link when production email is configured. They draw or type a signature (or use their saved one) and confirm consent, or they decline with a reason.
+   - **Outside signatories** (no workspace login) are emailed a personal link to `/sign/…`. It shows only that resolution and lets them sign or decline without an account.
+   - The link works for 30 days from when their turn starts. *Resend link* replaces it, and the old link stops working. After signing, the same link lets them download the completed copy.
+   - The link is an HMAC of the resolution, the signer and a random nonce. Only the nonce is stored, and it is never sent to any browser (managers included). The emailed payload is deleted from the outbox once the provider accepts it.
+   - Sending to outside signatories requires email delivery (`MAIL_ENABLED`). In local development without email, the links are printed to the server console.
+   - Set `SIGNING_LINK_SECRET` (32+ random characters). Without it, a key derived from `SUPABASE_SECRET_KEY` is used, and rotating that key invalidates links already sent.
+6. After the last signature, the signatures are stamped onto the **exact sent PDF**, and a certificate of completion is appended. The certificate contains the sent-document hash, each signer's account, time, IP and device, the signature-image hashes and the event history. Both PDFs stay in the evidence store and are included in backups.
 
 **Limits:** the PDF uses standard Latin fonts, so Dhivehi (Thaana) text is rejected when you save a draft. Put Dhivehi wording on the letterhead or attach it. The certificate records an electronic signature process. It does not establish that a meeting, quorum or other procedure was valid, and it is not legal advice on electronic-signature validity.
 

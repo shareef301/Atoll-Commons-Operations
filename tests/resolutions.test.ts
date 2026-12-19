@@ -5,7 +5,8 @@ import {PDFDocument} from 'pdf-lib';
 import {seedData,type Entry} from '../lib/model.ts';
 import {applyCommand,type Actor} from '../lib/domain.ts';
 import {projectWorkspace,fileAccess,type AccessSession} from '../lib/access.ts';
-import {markSent,recordSignature,markCompleted,declineResolution,signingTurn,currentSigners,unsupportedPdfCharacters,visibleResolutions} from '../lib/resolutions.ts';
+import {markSent,recordSignature,markCompleted,declineResolution,signingTurn,currentSigners,unsupportedPdfCharacters,visibleResolutions,assertSendable,resendSigningRequest} from '../lib/resolutions.ts';
+import {parseSigningToken,signingLinkValid} from '../server/signing-links.ts';
 import {renderResolution,completeResolution} from '../lib/resolution-pdf.ts';
 import {emailJobAllowed,emailPayload} from '../server/mail-worker.mjs';
 
@@ -29,12 +30,16 @@ const draftCommand={type:'resolution_save',title:'Opening of an operating bank a
 function draft(d:ReturnType<typeof fixture>,extra:Record<string,unknown>={}){const {id}=applyCommand(d,{...draftCommand,...extra},owner);return d.resolutions.find(r=>r.id===id)!;}
 const sha=(b:Uint8Array)=>createHash('sha256').update(b).digest('hex');
 
-test('only governance or compliance managers can draft; signatories need an active login',()=>{
+test('only governance or compliance managers can draft; outside signatories need a name and valid email',()=>{
  const d=fixture();
  assert.throws(()=>applyCommand(d,draftCommand,{...person(9,'Treasurer'),email:'treasurer@example.test'}),/Governance or compliance/);
  assert.throws(()=>applyCommand(d,draftCommand,{...person(1,'Project lead'),email:'lead@example.test'}),/Governance or compliance/);
- assert.throws(()=>applyCommand(d,{...draftCommand,signers:[{email:'stranger@example.test',office:'President'}]},owner),/active workspace login/);
- assert.throws(()=>applyCommand(d,{...draftCommand,signers:[{email:'gone@example.test',office:'President'}]},owner),/active workspace login/);
+ assert.throws(()=>applyCommand(d,{...draftCommand,signers:[{email:'stranger@example.test',office:'President'}]},owner),/full name/);
+ assert.throws(()=>applyCommand(d,{...draftCommand,signers:[{email:'not-an-email',name:'Someone',office:'President'}]},owner),/valid email/);
+ assert.throws(()=>applyCommand(d,{...draftCommand,signers:[{email:'gone@example.test',name:'Former',office:'President'}]},owner),/disabled workspace access/);
+ const outside=draft(d,{signers:[{email:'person0@example.test',office:'President'},{email:'Stranger@Example.test',name:'Ahmed Shareef',office:'Witness'}]});
+ assert.deepEqual(outside.signers.map((s:any)=>[s.email,s.kind,s.name]),[['person0@example.test','internal','Person 0'],['stranger@example.test','external','Ahmed Shareef']]);
+ d.resolutions=[];
  assert.throws(()=>applyCommand(d,{...draftCommand,signers:[{email:'person0@example.test',office:'P'},{email:'PERSON0@example.test',office:'P'}]},owner),/only once/);
  assert.throws(()=>applyCommand(d,{...draftCommand,kind:'Meeting',meetingId:''},owner),/Choose the meeting/);
  // A current ExCo seat holder may draft even without a legacy governance flag.
@@ -117,4 +122,71 @@ test('a draft preview renders a long resolution across pages without splitting s
  const doc=await PDFDocument.load(bytes);
  assert.ok(doc.getPageCount()>=3);
  assert.ok(boxes.every(b=>b.page<doc.getPageCount()&&b.y>60),'signature boxes stay inside the page body');
+});
+
+test('committees group internal and outside people; only resolution managers manage or see them',()=>{
+ const d=fixture();
+ const command={type:'committee_group_save',title:'Executive Committee',description:'Elected officers',members:[{email:'person0@example.test',name:'Person 0',office:'President'},{email:'ahmed@example.org',name:'Ahmed Shareef',office:'President (outgoing)'}]};
+ assert.throws(()=>applyCommand(d,command,{...person(9,'Treasurer'),email:'treasurer@example.test'}),/Governance or compliance/);
+ assert.throws(()=>applyCommand(d,{...command,members:[command.members[0],{...command.members[0],email:'PERSON0@example.test'}]},owner),/listed twice/);
+ const {id}=applyCommand(d,command,owner);
+ const group=d.committees.find(c=>c.id===id)!;
+ assert.deepEqual(group.members.map((m:any)=>m.kind),['internal','external']);
+ assert.throws(()=>applyCommand(d,{...command},owner),/already exists/);
+ const r=draft(d,{committeeId:id,body:'Board of Directors'});assert.equal(r.body,'Executive Committee');assert.equal(r.committeeId,id);
+ assert.equal(projectWorkspace(session(d,owner)).data.committees.length,1);
+ assert.equal(projectWorkspace(session(d,person(5,'General member'))).data.committees.length,0);
+ applyCommand(d,{type:'committee_group_archive',id},owner);
+ assert.throws(()=>draft(d,{committeeId:id}),/active committee/);
+});
+
+test('outside signatories get a personal email link that can be replaced and never leaks to the browser',()=>{
+ const d=fixture();
+ const r=draft(d,{signers:[{email:'person0@example.test',office:'President'},{email:'ahmed@example.org',name:'Ahmed Shareef',office:'Secretary'}]});
+ assert.throws(()=>assertSendable(d,r,owner,directory),/email delivery is not turned on/);
+ assertSendable(d,r,owner,directory,{emailLinks:true});
+ markSent(d,r,owner,{fileId:'f',sha256:'a'.repeat(64),boxes:[],mail:true});
+ const outside=r.signers[1];assert.equal(outside.kind,'external');assert.ok(outside.linkNonce);
+ const job=d.mailOutbox.find(j=>j.to==='ahmed@example.org')!;assert.equal(emailJobAllowed(d,job),true);
+ const payload=emailPayload(d,job,{origin:'https://ops.example.test',from:'a@example.test',replyTo:'b@example.test'});
+ const link=/https:\/\/ops\.example\.test\/sign\/(\S+)/.exec(payload.text)?.[1];assert.ok(link,'the email carries a personal signing link');
+ assert.doesNotMatch(payload.text,/current account/,'resolution text is not emailed');
+ const parsed=parseSigningToken(link)!;assert.equal(parsed.signerId,outside.id);
+ assert.equal(signingLinkValid(r.id,outside,parsed.code),true);
+ assert.equal(signingLinkValid(r.id,r.signers[0],parsed.code),false,'a link belongs to one signer');
+ assert.equal(signingLinkValid(r.id,outside,parsed.code.slice(0,-1)+(parsed.code.endsWith('A')?'B':'A')),false);
+ assert.equal(signingLinkValid(r.id,outside,parsed.code,Date.now()+31*86400000),false,'links expire');
+ // Nothing that could rebuild the link reaches any browser, managers included.
+ job.payload=payload;
+ assert.doesNotMatch(JSON.stringify(projectWorkspace(session(d,owner))),new RegExp(outside.linkNonce+'|/sign/'));
+ resendSigningRequest(d,r,owner,outside.id,true);
+ assert.equal(signingLinkValid(r.id,outside,parsed.code),false,'resending replaces the old link');
+ assert.equal(emailJobAllowed(d,job),false);assert.equal(job.status,'Cancelled');
+ const fresh=d.mailOutbox.filter(j=>j.to==='ahmed@example.org'&&j.status==='Queued');assert.equal(fresh.length,1);assert.equal(emailJobAllowed(d,fresh[0]),true);
+ assert.throws(()=>resendSigningRequest(d,r,person(5,'General member'),outside.id,true),/Governance or compliance/);
+ // The outside signer signs through their link as an "External signatory".
+ recordSignature(d,r,{email:'ahmed@example.org',name:'Ahmed Shareef',role:'External signatory'},{method:'typed',typedName:'Ahmed Shareef',sha256:'',ip:'',userAgent:'',mail:false,channel:'email link'});
+ assert.equal(outside.status,'Signed');assert.equal(outside.channel,'email link');
+});
+
+test('the PDF follows the committee template: details table, closing, approval heading, three signatures per row and a stamp space',async()=>{
+ const d=fixture();
+ const r=draft(d,{particulars:'Full name: Azzam Rafeeq\nDesignation: Vice President',closing:'This authority remains in force until withdrawn.',stampBox:true,
+  signers:[0,1,2,3].map(i=>({email:'person'+i+'@example.test',office:['President','Vice President','Treasurer','Secretary'][i]}))});
+ assert.deepEqual(r.particulars,[{label:'Full name',value:'Azzam Rafeeq'},{label:'Designation',value:'Vice President'}]);
+ assert.throws(()=>draft(d,{particulars:'no colon here'}),/Label: value/);
+ const {bytes,boxes}=await renderResolution({organization:d.organization,resolution:r,draft:false});
+ assert.equal(boxes.length,4);
+ assert.equal(new Set(boxes.slice(0,3).map(b=>b.y)).size,1,'three signatures share the first row');
+ assert.ok(boxes[3].y<boxes[0].y||boxes[3].page>boxes[0].page,'the fourth starts a new row');
+ assert.ok(boxes.every(b=>b.width>100&&b.width<170));
+ assert.ok((await PDFDocument.load(bytes)).getPageCount()>=1);
+});
+
+test('a saved signature is visible only to its owner',()=>{
+ const d=fixture();
+ d.savedSignatures=[{id:'s1',title:'Saved signature',status:'Active',email:'person0@example.test',method:'typed',typedName:'Person 0'},{id:'s2',title:'Saved signature',status:'Active',email:'person1@example.test',method:'drawn',fileId:'img'}];
+ assert.deepEqual(projectWorkspace(session(d,person(0))).data.savedSignatures.map(x=>x.id),['s1']);
+ assert.deepEqual(projectWorkspace(session(d,owner)).data.savedSignatures,[]);
+ assert.deepEqual(projectWorkspace(session(d,person(1,'Disabled'))).data.savedSignatures,[]);
 });

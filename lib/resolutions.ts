@@ -2,8 +2,9 @@ import {uid,now,normalizeWorkspace,type WorkspaceData,type Entry} from './model.
 import {governancePermissions,emailAddress,todayMaldives} from './governance.ts';
 
 // Board resolutions are drafted on a letterhead, locked into a hashed PDF when
-// sent, and signed in-app by authenticated workspace accounts. Signatures are
-// stamped onto the exact sent PDF; a completion certificate is appended.
+// sent, and signed either in-app by workspace accounts or, for people without
+// a login, through a personal link emailed to them. Signatures are stamped
+// onto the exact sent PDF; a completion certificate is appended.
 // This module holds validation, transitions and visibility only (no I/O).
 
 export type ResolutionActor={email:string;name:string;role:string};
@@ -16,6 +17,10 @@ export const passageKinds=['Meeting','Written resolution'];
 export const letterheadLayouts=['Full page','Header image'] as const;
 export const defaultMargins={top:45,bottom:28,left:22,right:22};
 export const MAX_SIGNERS=12;
+export const MAX_COMMITTEE_MEMBERS=30;
+export const SIGNING_LINK_DAYS=30;
+export type SignerKind='internal'|'external';
+const EMAIL=/^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function check(condition:unknown,message:string):asserts condition{if(!condition)throw new Error(message)}
 const required=(value:unknown,label:string,max=12000)=>{check(typeof value==='string'&&!!value.trim()&&value.length<=max,label+' is required and must be within '+max+' characters.');return value.trim()};
@@ -47,7 +52,7 @@ const lines=(value:unknown,label:string,min:number)=>{
 };
 
 export function isResolutionManager(d:WorkspaceData,a:ResolutionActor){
- if(['General member','Disabled','Authorized staff'].includes(a.role))return false;
+ if(['General member','Disabled','Authorized staff','External signatory'].includes(a.role))return false;
  return a.role==='System owner'||a.role==='Compliance secretary'||governancePermissions(d,a).governance;
 }
 export function resolutionSigner(r:Entry,email:string){return (r.signers||[]).find((s:any)=>s.email===emailAddress(email));}
@@ -92,9 +97,30 @@ const margin=(v:unknown,fallback:number,label:string)=>{
  const n=Number(v);check(Number.isFinite(n)&&n>=5&&n<=120,label+' margin must be between 5 and 120 mm.');return Math.round(n*10)/10;
 };
 
+/**
+ * A person addressed by email. Someone with an active workspace login signs in
+ * the app ("internal"); anyone else signs through an emailed link ("external").
+ * A login that has been disabled cannot be re-added as an outsider.
+ */
+function addressee(input:any,directory:SignerDirectoryEntry[],label:string){
+ const email=emailAddress(input?.email);
+ check(email.length<=250&&EMAIL.test(email),label+': enter a valid email address'+(input?.name?' for '+String(input.name).slice(0,80):'')+'.');
+ const login=directory.find(p=>p.email===email);
+ check(!login||login.role!=='Disabled',email+' has disabled workspace access. Re-enable the account or choose someone else.');
+ const typed=typeof input?.name==='string'?input.name.trim():'';
+ const name=pdfSafe(typed||(login&&login.name!==email?login.name:''),label+' name');
+ check(name.length>=2&&name.length<=200&&!/\n/.test(name),label+': enter the full name of '+email+'.');
+ return {email,name,kind:(login?'internal':'external') as SignerKind};
+}
+const particularRows=(value:unknown)=>lines(value,'Details table',0).map(line=>{
+ const at=line.indexOf(':');
+ check(at>0&&at<=60&&line.slice(at+1).trim(),'Details table: write each line as "Label: value", for example "Full name: Azzam Rafeeq".');
+ return {label:line.slice(0,at).trim(),value:line.slice(at+1).trim()};
+});
+
 export function applyResolutionCommand(d:WorkspaceData,c:any,a:ResolutionActor,directory:SignerDirectoryEntry[]=[]):{message:string;id?:string}|null{
  normalizeWorkspace(d);const type=c?.type;
- if(!['letterhead_save','letterhead_archive','resolution_save','resolution_void'].includes(type))return null;
+ if(!['letterhead_save','letterhead_archive','resolution_save','resolution_void','committee_group_save','committee_group_archive'].includes(type))return null;
  check(isResolutionManager(d,a),'Governance or compliance secretary access is required for board resolutions.');
 
  if(type==='letterhead_save'){
@@ -113,12 +139,35 @@ export function applyResolutionCommand(d:WorkspaceData,c:any,a:ResolutionActor,d
   const r=find(d.letterheads,c.id,'Letterhead');check(r.status==='Active','This letterhead is already archived.');
   r.status='Archived';record(d,a,r,'Letterhead archived');return {message:'Letterhead archived.'};
  }
+ if(type==='committee_group_save'){
+  const old=c.id?find(d.committees,c.id,'Committee'):undefined;
+  check(!old||old.status==='Active','Archived committees cannot be edited.');
+  const title=pdfSafe(required(c.title,'Committee name',120),'Committee name');check(!/\n/.test(title),'Use a one-line committee name.');
+  check(!d.committees.some(x=>x.id!==old?.id&&x.status==='Active'&&x.title.toLowerCase()===title.toLowerCase()),'A committee called '+title+' already exists.');
+  const description=optional(c.description,'Description',1000);
+  check(Array.isArray(c.members)&&c.members.length>=1&&c.members.length<=MAX_COMMITTEE_MEMBERS,'Add between 1 and '+MAX_COMMITTEE_MEMBERS+' members.');
+  const seen=new Set<string>();
+  const members=c.members.map((m:any)=>{
+   const who=addressee(m,directory,'Member');check(!seen.has(who.email),who.email+' is listed twice.');seen.add(who.email);
+   const prior=old?.members?.find((x:any)=>x.email===who.email);
+   return {id:prior?.id||uid(),...who,office:pdfSafe(optional(m.office,'Office',120),'Office')};
+  });
+  const r:Entry={id:old?.id||uid(),title,description,members,status:'Active',createdAt:old?.createdAt||now(),createdBy:old?.createdBy||emailAddress(a.email),updatedAt:now(),history:old?.history||[]};
+  if(old)d.committees[d.committees.indexOf(old)]=r;else d.committees.push(r);
+  record(d,a,r,old?'Committee updated':'Committee created',title+' · '+members.length+' members');
+  return {message:'Committee saved. Add it to a resolution to list its members as signatories.',id:r.id};
+ }
+ if(type==='committee_group_archive'){
+  const r=find(d.committees,c.id,'Committee');check(r.status==='Active','This committee is already archived.');
+  r.status='Archived';record(d,a,r,'Committee archived');return {message:'Committee archived. Resolutions that name it are unchanged.'};
+ }
  if(type==='resolution_save'){
   const old=c.id?find(d.resolutions,c.id,'Resolution'):undefined;
   check(!old||old.status==='Draft','Only a draft can be edited. Void it and create a new resolution to change sent wording.');
   const title=pdfSafe(required(c.title,'Resolution title',250),'Title');check(!/\n/.test(title),'Use a one-line title.');
   const date=validDate(c.date,'resolution date');
-  const body=governingBodies.includes(c.body)?c.body:'Executive Committee';
+  let committeeId='',body=governingBodies.includes(c.body)?c.body:'Executive Committee';
+  if(c.committeeId){const group=find(d.committees,c.committeeId,'Committee');check(group.status==='Active','Choose an active committee.');committeeId=group.id;body=group.title;}
   const kind=passageKinds.includes(c.kind)?c.kind:'Meeting';
   let meetingId='';
   if(c.meetingId){const meeting=find(d.meetings,c.meetingId,'Meeting');meetingId=meeting.id;check(meeting.date<=date,'The resolution date cannot be before its meeting.');}
@@ -131,18 +180,18 @@ export function applyResolutionCommand(d:WorkspaceData,c:any,a:ResolutionActor,d
   if(c.letterheadId){const lh=find(d.letterheads,c.letterheadId,'Letterhead');check(lh.status==='Active','Choose an active letterhead.');letterheadId=lh.id;}
   const preamble=pdfSafe(optional(c.preamble,'Preamble',8000),'Preamble');
   const recitals=lines(c.recitals,'Recitals (WHEREAS)',0),clauses=lines(c.clauses,'Resolved clauses',1);
+  const particulars=particularRows(c.particulars),closing=pdfSafe(optional(c.closing,'Closing paragraphs',8000),'Closing paragraphs');
   check(Array.isArray(c.signers)&&c.signers.length>0&&c.signers.length<=MAX_SIGNERS,'Add between 1 and '+MAX_SIGNERS+' signatories.');
   const seen=new Set<string>();
   const signers=c.signers.map((s:any,i:number)=>{
-   const email=emailAddress(s?.email);check(!seen.has(email),'Each signatory can appear only once.');seen.add(email);
-   const person=directory.find(p=>p.email===email&&p.role!=='Disabled');
-   check(person,email?email+' does not have an active workspace login. Assign access before adding them as a signatory.':'Choose each signatory.');
-   const office=pdfSafe(required(s.office,'Signatory office or capacity',120),'Signatory office');
-   const prior=old?.signers?.find((x:any)=>x.email===email);
-   return {id:prior?.id||uid(),email,name:pdfSafe(String(s.name||person!.name||email).trim().slice(0,200),'Signatory name'),office,order:i+1,status:'Pending'};
+   check(s?.email,'Choose or enter each signatory.');
+   const who=addressee(s,directory,'Signatory');check(!seen.has(who.email),'Each signatory can appear only once ('+who.email+').');seen.add(who.email);
+   const office=pdfSafe(required(s.office,'Office or capacity of '+who.name,120),'Signatory office');
+   const prior=old?.signers?.find((x:any)=>x.email===who.email);
+   return {id:prior?.id||uid(),...who,office,order:i+1,status:'Pending'};
   });
-  const r:Entry={id:old?.id||uid(),title,number,date,body,kind,meetingId,decisionId,letterheadId,preamble,recitals,clauses,signers,
-   sequential:c.sequential===true,status:'Draft',author:old?.author||emailAddress(a.email),createdAt:old?.createdAt||now(),
+  const r:Entry={id:old?.id||uid(),title,number,date,body,committeeId,kind,meetingId,decisionId,letterheadId,preamble,recitals,clauses,particulars,closing,signers,
+   sequential:c.sequential===true,stampBox:c.stampBox===true,status:'Draft',author:old?.author||emailAddress(a.email),createdAt:old?.createdAt||now(),
    version:(old?.version||0)+1,history:old?.history||[]};
   if(old)d.resolutions[d.resolutions.indexOf(old)]=r;else d.resolutions.unshift(r);
   record(d,a,r,old?'Resolution draft revised':'Resolution drafted',number+' · '+title);
@@ -158,29 +207,52 @@ export function applyResolutionCommand(d:WorkspaceData,c:any,a:ResolutionActor,d
 }
 
 /** Validates a draft for sending; the caller renders the PDF and then calls markSent. */
-export function assertSendable(d:WorkspaceData,r:Entry,a:ResolutionActor,directory:SignerDirectoryEntry[]){
+export function assertSendable(d:WorkspaceData,r:Entry,a:ResolutionActor,directory:SignerDirectoryEntry[],{emailLinks=false}:{emailLinks?:boolean}={}){
  check(isResolutionManager(d,a),'Governance or compliance secretary access is required to send resolutions.');
  check(r.status==='Draft','Only a draft can be sent for signature.');
- for(const s of r.signers)check(directory.some(p=>p.email===s.email&&p.role!=='Disabled'),s.email+' no longer has an active workspace login.');
+ for(const s of r.signers){
+  const login=directory.find(p=>p.email===s.email);
+  check(!login||login.role!=='Disabled',s.email+' has disabled workspace access. Edit the draft before sending.');
+  if(s.kind==='external'||!s.kind&&!login){
+   check(emailLinks,s.name+' ('+s.email+') signs by email link, but email delivery is not turned on for this workspace. Turn on email delivery, or choose signatories with a workspace login.');
+  } else check(login,s.email+' no longer has an active workspace login. Edit the draft before sending.');
+ }
  if(r.letterheadId){const lh=find(d.letterheads,r.letterheadId,'Letterhead');check(lh.status==='Active','The chosen letterhead is archived. Choose another before sending.');}
  return r.letterheadId?d.letterheads.find(x=>x.id===r.letterheadId):undefined;
 }
 export function markSent(d:WorkspaceData,r:Entry,a:ResolutionActor,sent:{fileId:string;sha256:string;boxes:SignatureBox[];letterhead?:LetterheadSnapshot;mail:boolean}){
  r.status='Out for signature';r.sentAt=now();r.sentBy=emailAddress(a.email);
  r.documentFileId=sent.fileId;r.documentSha256=sent.sha256;r.boxes=sent.boxes;r.letterhead=sent.letterhead||null;
+ // Older drafts have no kind: they were validated as workspace logins.
+ for(const s of r.signers){s.kind||='internal';if(s.kind==='external'){s.linkNonce=uid();s.linkIssuedAt=now();}}
  record(d,a,r,'Sent for signature',r.number+' · SHA-256 '+sent.sha256.slice(0,16)+'…');
  if(sent.mail)queueSignatureMail(d,r);
 }
+const signatureJob=(r:Entry,s:any)=>({id:uid(),title:r.title,status:'Queued',kind:'signature',recordId:r.id,version:r.version,signerId:s.id,to:s.email,linkNonce:s.linkNonce||null,createdAt:now(),attempts:0});
 export function queueSignatureMail(d:WorkspaceData,r:Entry){
  if(d.mode!=='live')return;
  for(const s of currentSigners(r)){
   if(d.mailOutbox.some(j=>j.kind==='signature'&&j.recordId===r.id&&j.signerId===s.id&&['Queued','Sending','Sent'].includes(j.status)))continue;
-  d.mailOutbox.push({id:uid(),title:r.title,status:'Queued',kind:'signature',recordId:r.id,version:r.version,signerId:s.id,to:s.email,createdAt:now(),attempts:0});
+  if(s.kind==='external')s.linkIssuedAt=now(); // the 30 days start when it is their turn
+  d.mailOutbox.push(signatureJob(r,s));
  }
 }
-export function recordSignature(d:WorkspaceData,r:Entry,a:ResolutionActor,proof:{method:'drawn'|'typed';fileId?:string;typedName?:string;sha256:string;ip:string;userAgent:string;mail:boolean}){
+/** Sends a fresh request to a signatory whose turn it is. An emailed link is replaced, so older links stop working. */
+export function resendSigningRequest(d:WorkspaceData,r:Entry,a:ResolutionActor,signerId:unknown,mail:boolean){
+ check(isResolutionManager(d,a),'Governance or compliance secretary access is required.');
+ check(r.status==='Out for signature','Only a resolution out for signature can be resent.');
+ const signer=r.signers.find((s:any)=>s.id===signerId);check(signer,'Signatory not found.');
+ check(currentSigners(r).includes(signer),'It is not yet this signatory’s turn to sign.');
+ if(signer.kind==='external'){signer.linkNonce=uid();signer.linkIssuedAt=now();}
+ d.mailOutbox.filter(j=>j.kind==='signature'&&j.recordId===r.id&&j.signerId===signer.id&&j.status==='Queued').forEach(j=>{j.status='Cancelled';j.note='Replaced by a newer request.';});
+ const queued=mail&&d.mode==='live';
+ if(queued)d.mailOutbox.push(signatureJob(r,signer));
+ record(d,a,r,signer.kind==='external'?'Signing link reissued':'Signing reminder sent',signer.name+' · '+signer.email);
+ return {signer,queued};
+}
+export function recordSignature(d:WorkspaceData,r:Entry,a:ResolutionActor,proof:{method:'drawn'|'typed';fileId?:string;typedName?:string;sha256:string;ip:string;userAgent:string;mail:boolean;channel?:'workspace login'|'email link'}){
  const signer=signingTurn(r,a.email);check(signer,'This resolution is not awaiting your signature.');
- Object.assign(signer!,{status:'Signed',signedAt:now(),method:proof.method,signatureFileId:proof.fileId||null,typedName:proof.typedName||null,signatureSha256:proof.sha256,ip:proof.ip,userAgent:proof.userAgent.slice(0,300)});
+ Object.assign(signer!,{status:'Signed',signedAt:now(),channel:proof.channel||'workspace login',method:proof.method,signatureFileId:proof.fileId||null,typedName:proof.typedName||null,signatureSha256:proof.sha256,ip:proof.ip,userAgent:proof.userAgent.slice(0,300)});
  record(d,a,r,'Signed',signer!.name+' · '+signer!.office);
  const complete=r.signers.every((s:any)=>s.status==='Signed');
  if(!complete&&proof.mail)queueSignatureMail(d,r);
@@ -202,12 +274,14 @@ export function declineResolution(d:WorkspaceData,r:Entry,a:ResolutionActor,reas
 }
 
 /** What one account may see: managers see everything; signers see only sent resolutions addressed to them. */
+// Link secrets never leave the server, not even to managers.
+const withoutLinkSecrets=(rows:Entry[]):Entry[]=>rows.map(r=>({...r,signers:(r.signers||[]).map((s:any)=>{const copy={...s};delete copy.linkNonce;return copy;})}));
 export function visibleResolutions(d:WorkspaceData,a:ResolutionActor){
  if(a.role==='Disabled')return [];
- const all=d.resolutions||[];
- if(isResolutionManager(d,a))return structuredClone(all);
+ const all=withoutLinkSecrets(structuredClone(d.resolutions||[]));
+ if(isResolutionManager(d,a))return all;
  const email=emailAddress(a.email);
- return structuredClone(all.filter(r=>r.status!=='Draft'&&r.signers.some((s:any)=>s.email===email))).map(r=>{
+ return all.filter(r=>r.status!=='Draft'&&r.signers.some((s:any)=>s.email===email)).map(r=>{
   r.signers=r.signers.map((s:any)=>s.email===email?s:{...s,ip:undefined,userAgent:undefined,signatureFileId:undefined});
   delete r.boxes;delete r.voidedBy;
   return r;

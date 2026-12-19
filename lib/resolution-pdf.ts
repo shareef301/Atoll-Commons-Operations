@@ -99,34 +99,75 @@ export async function renderResolution({organization:org,resolution:r,meetingTit
  };
  const L=new Layout(doc,fonts,margins.left*MM,margins.right*MM,top,margins.bottom*MM+14,background);
 
- L.paragraph('RESOLUTION OF THE '+r.body.toUpperCase(),{font:fonts.bold,size:13,align:'center',gap:3,color:accent});
- L.paragraph(r.title,{font:fonts.bold,size:12,align:'center',gap:14});
+ // Heading in the style of a formal committee resolution.
+ L.paragraph(('Resolution of the '+r.body+' of '+organization.name).toUpperCase(),{font:fonts.bold,size:12.5,align:'center',gap:3});
+ L.paragraph(r.title,{font:fonts.bold,size:11.5,align:'center',gap:14,color:accent});
  const passed=r.kind==='Meeting'?'At the '+(meetingTitle||'meeting')+(meetingDate?' held on '+resolutionDateLabel(meetingDate):''):'By written resolution of the '+r.body;
- for(const [label,value] of [['Resolution No.',r.number],['Date',resolutionDateLabel(r.date)],['Passed',passed]] as const)L.paragraph(value,{hanging:label+':',size:10,gap:2});
- L.y-=10;
+ if(organization.registration)L.paragraph(organization.registration,{hanging:'Registration No.:',size:10,gap:2});
+ // Resolution number and date side by side, as on a printed form.
+ L.ensure(16);L.y-=10*1.45;
+ const half=L.left+L.width/2;
+ for(const [x,label,value] of [[L.left,'Resolution No.:',r.number],[half,'Date:',resolutionDateLabel(r.date)]] as const){
+  L.page.drawText(label,{x,y:L.y,size:10,font:fonts.bold,color:ink});
+  L.page.drawText(value,{x:x+fonts.bold.widthOfTextAtSize(label+' ',10),y:L.y,size:10,font:fonts.regular,color:ink});
+ }
+ L.y-=2;
+ L.paragraph(passed,{hanging:'Passed:',size:10,gap:2});
+ L.y-=8;
  L.page.drawLine({start:{x:L.left,y:L.y+4},end:{x:W-L.right,y:L.y+4},thickness:0.6,color:rule});
  L.y-=6;
  if(r.preamble)L.paragraph(r.preamble,{gap:10});
  for(const recital of r.recitals||[])L.paragraph(recital.replace(/^whereas[,:]?\s*/i,''),{hanging:'WHEREAS',gap:8});
- L.paragraph('NOW, THEREFORE, IT IS RESOLVED:',{font:fonts.bold,gap:8,size:10.5});
- (r.clauses||[]).forEach((clause:string,i:number)=>L.paragraph(clause,{hanging:(i+1)+'.',indent:8,gap:8}));
- L.y-=6;
- L.paragraph('Signed on behalf of '+organization.name+' by:',{font:fonts.italic,size:10,gap:6,color:muted});
+ L.paragraph(r.recitals?.length?'NOW, THEREFORE, IT IS RESOLVED THAT:':'RESOLVED THAT:',{font:fonts.bold,gap:6,size:10.5});
+ const clauses:string[]=r.clauses||[];
+ if(clauses.length===1)L.paragraph(clauses[0],{gap:8});
+ else clauses.forEach((clause,i)=>L.paragraph(clause,{hanging:(i+1)+'.',indent:8,gap:8}));
 
- // Two-column signature blocks; a block never splits across pages.
- const boxes:SignatureBox[]=[];const columnWidth=(L.width-24)/2,blockHeight=112;
+ // Details table ("Label: value" rows), e.g. the particulars of an authorised person.
+ const rows:{label:string;value:string}[]=r.particulars||[];
+ if(rows.length){
+  const labelWidth=Math.min(170,Math.max(...rows.map(x=>fonts.bold.widthOfTextAtSize(x.label,10)))+18);
+  const valueWidth=L.width-labelWidth-16;
+  L.y-=2;
+  for(const row of rows){
+   const values=wrap(row.value,fonts.regular,10,valueWidth);
+   const labels=wrap(row.label,fonts.bold,10,labelWidth-14);
+   const height=Math.max(values.length,labels.length)*14.5;
+   L.ensure(height+2);
+   labels.forEach((t,i)=>L.page.drawText(t,{x:L.left+8,y:L.y-12-i*14.5,size:10,font:fonts.bold,color:ink}));
+   values.forEach((t,i)=>L.page.drawText(t,{x:L.left+8+labelWidth,y:L.y-12-i*14.5,size:10,font:fonts.regular,color:ink}));
+   L.y-=height;
+  }
+  L.y-=10;
+ }
+ if(r.closing)for(const para of String(r.closing).split(/\n\s*\n/))L.paragraph(para.trim(),{gap:8});
+
+ L.y-=4;
+ L.ensure(30+122);
+ L.paragraph((r.body+' approval').toUpperCase(),{font:fonts.bold,size:10.5,gap:2});
+
+ // Three signature blocks per row; a block never splits across pages.
+ const boxes:SignatureBox[]=[];const gutter=18,perRow=3,columnWidth=(L.width-gutter*(perRow-1))/perRow,blockHeight=112;
+ const fit=(text:string,font:PDFFont,size:number)=>{let n=size;while(n>7&&font.widthOfTextAtSize(text,n)>columnWidth)n-=0.5;return n;};
  r.signers.forEach((s:any,i:number)=>{
-  const column=i%2;
+  const column=i%perRow;
   if(column===0)L.ensure(blockHeight);
-  const x=L.left+column*(columnWidth+24),top=L.y;
+  const x=L.left+column*(columnWidth+gutter),top=L.y;
   const page=L.pages.length-1,lineY=top-58;
   L.page.drawLine({start:{x,y:lineY},end:{x:x+columnWidth,y:lineY},thickness:0.8,color:ink});
-  L.page.drawText(s.name,{x,y:lineY-13,size:10,font:fonts.bold,color:ink});
-  L.page.drawText(s.office,{x,y:lineY-26,size:9,font:fonts.regular,color:muted});
+  L.page.drawText(s.name,{x,y:lineY-13,size:fit(s.name,fonts.bold,10),font:fonts.bold,color:ink});
+  L.page.drawText(s.office,{x,y:lineY-26,size:fit(s.office,fonts.regular,9),font:fonts.regular,color:muted});
   L.page.drawText('Date:',{x,y:lineY-40,size:9,font:fonts.regular,color:muted});
-  boxes.push({signerId:s.id,page,x,y:lineY+2,width:Math.min(columnWidth,190),height:46,dateX:x+28,dateY:lineY-40});
-  if(column===1||i===r.signers.length-1)L.y-=blockHeight;
+  boxes.push({signerId:s.id,page,x,y:lineY+2,width:columnWidth,height:46,dateX:x+28,dateY:lineY-40});
+  if(column===perRow-1||i===r.signers.length-1)L.y-=blockHeight;
  });
+ if(r.stampBox){
+  // A compact dashed box with its label inside, so it rarely forces a new page.
+  L.ensure(66);
+  L.page.drawRectangle({x:L.left,y:L.y-62,width:140,height:58,borderColor:rule,borderWidth:0.8,borderDashArray:[3,3]});
+  L.page.drawText('Official stamp',{x:L.left+6,y:L.y-14,size:8,font:fonts.regular,color:muted});
+  L.y-=66;
+ }
 
  const pages=doc.getPages();
  pages.forEach((page,i)=>{
@@ -174,14 +215,14 @@ export async function completeResolution({sent,resolution:r,stamps,events,organi
   L.ensure(70);
   L.paragraph(s.name+' · '+s.office,{font:fonts.bold,size:10,gap:1});
   L.paragraph(plain(s.email),{size:9,color:muted,gap:1});
-  L.paragraph('Signed '+maldivesTime(s.signedAt)+' · '+(s.method==='drawn'?'drawn signature':'typed signature')+' · authenticated workspace login',{size:9,gap:1});
+  L.paragraph('Signed '+maldivesTime(s.signedAt)+' · '+(s.method==='drawn'?'drawn signature':'typed signature')+' · '+(s.channel==='email link'?'personal link emailed to this address':'authenticated workspace login'),{size:9,gap:1});
   L.paragraph(plain('IP '+(s.ip||'not recorded')+' · '+(s.userAgent||'device not recorded')),{size:8,color:muted,gap:1});
   L.paragraph('Signature image SHA-256 '+s.signatureSha256,{size:7.5,color:muted,gap:8});
  }
  L.y-=6;L.paragraph('Event history',{font:fonts.bold,size:12,gap:6});
  for(const e of events)L.paragraph(plain(e.actor+' · '+e.action+' · '+e.detail),{hanging:maldivesTime(e.at),hangingFont:fonts.regular,size:8.5,gap:2});
  L.y-=8;
- L.paragraph('Each signatory signed in to the organization workspace with their assigned email account and confirmed their intent to sign electronically. The signatures above were applied to the document identified by the SHA-256 value shown; the pages before this certificate are that document with signatures added. This record does not by itself establish that any meeting, quorum or other procedural requirement was met.',{size:8.5,color:muted,font:fonts.italic});
+ L.paragraph('Each signatory either signed in to the organization workspace with their assigned email account or opened a personal signing link sent only to their email address, and confirmed their intent to sign electronically. The signatures above were applied to the document identified by the SHA-256 value shown; the pages before this certificate are that document with signatures added. This record does not by itself establish that any meeting, quorum or other procedural requirement was met.',{size:8.5,color:muted,font:fonts.italic});
  doc.setModificationDate(new Date());
  return doc.save();
 }
