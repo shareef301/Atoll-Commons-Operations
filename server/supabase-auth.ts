@@ -1,21 +1,42 @@
-import {createServerClient} from '@supabase/ssr';
+import {createServerClient, type SetAllCookies} from '@supabase/ssr';
 import {cookies} from 'next/headers';
 import {runtimeConfig} from './config.mjs';
 import {membership} from './records.mjs';
 import {rpc} from './supabase-admin.mjs';
 import {browserSession, cookieLifetime, recentEmailProof, signInIntent, workspaceDestination} from './sign-in';
 
-export async function authClient(remember?: boolean) {
-  const jar=await cookies();
-  const persistent = remember ?? (jar.get(browserSession)?.value !== '1');
+function clientWithCookies(jar: Awaited<ReturnType<typeof cookies>>, setAll: SetAllCookies) {
   return createServerClient(process.env.SUPABASE_URL!,process.env.SUPABASE_PUBLISHABLE_KEY!,{
-    cookieOptions:{httpOnly:true,secure:runtimeConfig().secure,sameSite:'lax',path:'/'},
-    cookies:{getAll:()=>jar.getAll(),setAll:values=>{
-      try {for(const {name,value,options} of values)jar.set(name,value,cookieLifetime(options,persistent));}
-      catch {/* The proxy refreshes cookies before rendering Server Components. */}
-    }},
+    cookieOptions: privateCookie(),
+    cookies: { getAll: () => jar.getAll(), setAll },
   });
 }
+
+export async function authClient(remember?: boolean) {
+  const jar = await cookies();
+  const persistent = remember ?? (jar.get(browserSession)?.value !== '1');
+  return clientWithCookies(jar, values => {
+    try {
+      for (const {name, value, options} of values) jar.set(name, value, cookieLifetime(options, persistent));
+    } catch { /* The proxy refreshes cookies before rendering Server Components. */ }
+  });
+}
+
+export async function sendEmailLink(email: string, remember: boolean) {
+  // Supabase writes a new PKCE verifier before it knows whether it can send.
+  // Commit these cookies only on success so a failed resend leaves the first link usable.
+  const jar = await cookies();
+  const pending: Parameters<SetAllCookies>[0] = [];
+  const client = clientWithCookies(jar, values => { pending.push(...values); });
+  const {error} = await client.auth.signInWithOtp({
+    email, options: {shouldCreateUser: true, emailRedirectTo: runtimeConfig().origin + '/auth/callback'},
+  });
+  if (!error) {
+    for (const {name, value, options} of pending) jar.set(name, value, cookieLifetime(options, remember));
+  }
+  return error;
+}
+
 export async function allowedEmail(email:string) {
   const member = await membership(email);
   return member ? member.role !== 'Disabled' : email === runtimeConfig().ownerEmail;

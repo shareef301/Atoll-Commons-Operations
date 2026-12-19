@@ -2,8 +2,28 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { beginPasswordAttempt } from '../server/password-attempts.ts';
 import {
-  cookieLifetime, emailFormValue, passwordIssue, recentEmailProof, workspaceDestination,
+  cookieLifetime, emailFormValue, emailSendLimited, emailWaitRemaining, passwordIssue, recentEmailProof, workspaceDestination,
 } from '../server/sign-in.ts';
+
+await test('repeat requests wait for the original deadline, including after navigation', () => {
+  const sent = 1_800_000_000_000;
+  const retry = String(sent + 60_000);
+  assert.equal(emailWaitRemaining(retry, sent), 60);
+  assert.equal(emailWaitRemaining(retry, sent + 42_339), 18);
+  assert.equal(emailWaitRemaining(retry, sent + 59_999), 1);
+  assert.equal(emailWaitRemaining(retry, sent + 60_000), 0);
+  assert.equal(emailWaitRemaining(undefined, sent), 0);
+  assert.equal(emailWaitRemaining('invalid', sent), 0);
+  assert.equal(emailWaitRemaining(String(sent + 100_000), sent), 60);
+});
+
+await test('email limits are separate from provider outages and configuration errors', () => {
+  assert.ok(emailSendLimited({status: 429}));
+  assert.ok(emailSendLimited({code: 'over_email_send_rate_limit'}));
+  assert.ok(emailSendLimited({code: 'over_request_rate_limit'}));
+  assert.equal(emailSendLimited({status: 500, code: 'unexpected_failure'}), false);
+  assert.equal(emailSendLimited({status: 403, code: 'email_address_not_authorized'}), false);
+});
 
 await test('remembered sessions survive browser restart, session-only cookies stay session-only on refresh', () => {
   const options = { httpOnly: true, secure: true, path: '/', sameSite: 'lax' as const };

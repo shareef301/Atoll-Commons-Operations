@@ -2,6 +2,19 @@ import type { CookieOptions } from '@supabase/ssr';
 
 export const browserSession = 'ops_browser_session';
 export const signInIntent = 'ops_signin_intent';
+export const emailRetryCookie = 'ops_email_retry';
+export const emailWaitSeconds = 60;
+
+export function emailWaitRemaining(deadline?: string, now = Date.now()) {
+  const until = Number(deadline);
+  if (!Number.isSafeInteger(until) || until <= now) return 0;
+  return Math.min(emailWaitSeconds, Math.ceil((until - now) / 1000));
+}
+
+export function emailSendLimited(error: { status?: number; code?: string }) {
+  return error.status === 429 || error.code === 'over_email_send_rate_limit' ||
+    error.code === 'over_request_rate_limit';
+}
 
 // The SSR library supplies a persistent Max-Age on every token refresh.
 // Keep deletions intact even for people who chose a browser session.

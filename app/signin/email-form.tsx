@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type SubmitEvent } from 'react';
+import { useEffect, useRef, useState, type SubmitEvent } from 'react';
 import { Eye, EyeOff, KeyRound, Mail } from 'lucide-react';
 import Link from 'next/link';
 
@@ -22,26 +22,45 @@ export function SignInForm({ setup = false, email }: { setup?: boolean; email?: 
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [waitSeconds, setWaitSeconds] = useState(0);
+  const sending = useRef(false);
+
+  useEffect(() => {
+    if (!waitSeconds) return;
+    // Browsers can suspend timers when users switch to their email app.
+    const end = Date.now() + waitSeconds * 1000;
+    const timer = setTimeout(() => {
+      const remaining = Math.ceil((end - Date.now()) / 1000);
+      setWaitSeconds(Math.max(0, Math.min(remaining, waitSeconds - 1)));
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [waitSeconds]);
 
   function chooseMode(useLink: boolean) {
     setLink(useLink);
-    setMessage('');
     setError('');
   }
 
   async function sendLink(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (sending.current || waitSeconds) return;
+    sending.current = true;
     setBusy(true);
     setError('');
     setMessage('');
     try {
       const response = await fetch('/auth/email', { method: 'POST', body: new FormData(event.currentTarget) });
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error);
-      setMessage(result.message);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Please try again.');
+      if (!response.ok && response.status !== 429) {
+        setError(result.error || 'Couldn’t request an email. Please try again later.');
+        return;
+      }
+      if (Number.isInteger(result.retryAfter) && result.retryAfter > 0) setWaitSeconds(result.retryAfter);
+      setMessage(result.message ?? result.error);
+    } catch {
+      setError('We couldn’t confirm the request. Check your inbox before trying again.');
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   }
@@ -70,10 +89,11 @@ export function SignInForm({ setup = false, email }: { setup?: boolean; email?: 
         <input name="remember" type="checkbox" value="yes" disabled={busy} />
         Keep me signed in on this device
       </label>
-      <button className="button primary" type="submit" disabled={busy}>
-        {busy ? 'Sending…' : setup ? 'Email me a verification link' : link ? 'Email me a sign-in link' : 'Sign in'}
+      <button className="button primary" type="submit" disabled={busy || (link && waitSeconds > 0)}>
+        {busy ? 'Sending…' : link && waitSeconds ? `Request another link in ${waitSeconds}s`
+          : setup ? 'Email me a verification link' : link ? 'Email me a sign-in link' : 'Sign in'}
       </button>
-      {message && <output className="signin-success">{message}</output>}
+      {link && message && <output className="signin-success">{message}</output>}
       {error && <p role="alert" className="form-error">{error}</p>}
     </form>
     {!setup && <Link prefetch={false} className="signin-action" href="/account/password">Set or reset password</Link>}
