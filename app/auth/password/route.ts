@@ -1,7 +1,7 @@
 import { boundedRequest } from '@/server/http';
 import { beginPasswordAttempt } from '@/server/password-attempts';
 import { sameOrigin } from '@/server/sessions.mjs';
-import { emailFormValue } from '@/server/sign-in';
+import { emailFormValue, emailLoginCode } from '@/server/sign-in';
 import {
   allowedEmail, authClient, authRedirect, finishSignIn, verifiedAccount,
 } from '@/server/supabase-auth';
@@ -22,7 +22,10 @@ export async function POST(request: Request) {
     if (!await allowedEmail(email)) return rejected();
     const remember = form.get('remember') === 'yes';
     const client = await authClient(remember);
-    const { data, error } = await client.auth.signInWithPassword({ email, password });
+    const token = emailLoginCode(password);
+    const { data, error } = token
+      ? await client.auth.verifyOtp({ email, token, type: 'email' })
+      : await client.auth.signInWithPassword({ email, password });
     if (error || !data.session) return rejected();
     const account = await verifiedAccount(client);
     if (account?.user.email !== email) {

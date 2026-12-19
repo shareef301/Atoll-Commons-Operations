@@ -2,8 +2,17 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { beginPasswordAttempt } from '../server/password-attempts.ts';
 import {
-  cookieLifetime, emailFormValue, emailSendLimited, emailWaitRemaining, passwordIssue, recentEmailProof, workspaceDestination,
+  cookieLifetime, emailFormValue, emailLoginCode, emailSendLimited, emailWaitRemaining, passwordIssue, recentEmailProof, workspaceDestination,
 } from '../server/sign-in.ts';
+
+await test('only explicitly prefixed one-time codes use Supabase email verification', () => {
+  assert.equal(emailLoginCode('OTP-012345'), '012345');
+  assert.equal(emailLoginCode('otp-01234567'), '01234567');
+  assert.equal(emailLoginCode('OTP-0123456789'), '0123456789');
+  for (const value of ['123456', 'OTP-12345', 'OTP-01234567890', 'OTP-123456abc', 'OTP-123456 ', 'normal-password-here']) {
+    assert.equal(emailLoginCode(value), null);
+  }
+});
 
 await test('repeat requests wait for the original deadline, including after navigation', () => {
   const sent = 1_800_000_000_000;

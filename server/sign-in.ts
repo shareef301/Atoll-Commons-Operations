@@ -32,6 +32,12 @@ export function emailFormValue(form: FormData) {
   return email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : '';
 }
 
+// The prefixed code is shorter than the 15-character minimum for saved
+// passwords. Only Supabase can validate it and consume it for this email.
+export function emailLoginCode(value: string) {
+  return /^OTP-([0-9]{6,10})$/i.exec(value)?.[1] ?? null;
+}
+
 export function workspaceDestination(value?: string) {
   try {
     const path = decodeURIComponent(value || '');
