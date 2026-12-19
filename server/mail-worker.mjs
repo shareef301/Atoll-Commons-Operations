@@ -2,9 +2,15 @@ import {membership,workspace,saveWorkspace} from './records.mjs';
 import {mailConfigured} from './mail-config.mjs';
 import {normalizeWorkspace} from '../lib/model.ts';
 import {communicationReady,communicationPolicy,recipientsUnchanged,eligibleReviewers,todayMaldives,emailAddress} from '../lib/governance.ts';
+import {signingTurn} from '../lib/resolutions.ts';
 
 export function emailJobAllowed(data,job){
  if(data.mode!=='live')return false;
+ if(job.kind==='signature'){
+  // Only the signatory whose turn it is, for the exact version that was sent.
+  const resolution=data.resolutions.find(r=>r.id===job.recordId&&r.version===job.version);
+  return !!resolution&&signingTurn(resolution,job.to)?.id===job.signerId;
+ }
  const record=(job.kind==='decision'?data.decisions:data.communications).find(r=>r.id===job.recordId&&r.version===job.version);
  if(!record)return false;
  if(job.kind==='decision')return record.status==='Open'&&record.due>=todayMaldives()&&eligibleReviewers(data).some(e=>e.seatId===job.seatId&&e.email===job.to);
@@ -12,7 +18,16 @@ export function emailJobAllowed(data,job){
  return record.status==='Published'&&communicationReady(data,record)&&record.recipients.some(r=>r.memberId===job.memberId&&r.email===job.to)&&data.members.some(m=>m.id===job.memberId&&m.status==='Active'&&emailAddress(m.email)===job.to);
 }
 const escape=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function signaturePayload(data,job,config){
+ // The email carries no resolution text: the signer reads it after signing in.
+ const r=data.resolutions.find(x=>x.id===job.recordId);const signer=r.signers.find(s=>s.id===job.signerId);
+ const link=config.origin+'/open?kind=resolutions&id='+encodeURIComponent(r.id);
+ const detail='You are asked to sign resolution '+r.number+' as '+signer.office+'. Sign in with this email address to read the full resolution and sign it, or decline with a reason.';
+ const text=['Signature requested',r.title,detail,'Open securely: '+link,'Atoll Commons Operations'].join('\n\n');
+ return {from:'Atoll Commons <'+config.from+'>',to:[job.to],reply_to:config.replyTo,subject:'Signature requested: '+r.number+' · '+r.title,text,html:'<!doctype html><html><body style="margin:0;background:#f3f6f5;font-family:Arial,sans-serif;color:#15332f"><main style="max-width:600px;margin:24px auto;padding:32px;background:#fff;border-radius:12px"><p style="color:#53736e">Atoll Commons · Signature requested</p><h1 style="font-size:24px">'+escape(r.title)+'</h1><p style="line-height:1.6">'+escape(detail)+'</p><p style="margin:30px 0"><a href="'+escape(link)+'" style="display:inline-block;padding:15px 23px;border-radius:8px;background:#14685d;color:#fff;text-decoration:none">Review and sign</a></p><p style="font-size:13px;color:#53736e">Use your assigned email to sign in. Reply to this email if you need help.</p></main></body></html>'};
+}
 export function emailPayload(data,job,config){
+ if(job.kind==='signature')return signaturePayload(data,job,config);
  const record=(job.kind==='decision'?data.decisions:data.communications).find(r=>r.id===job.recordId);
  const decision=job.kind==='decision',review=job.kind==='review';
  const link=config.origin+'/open?kind='+(decision?'decisions':'communications')+'&id='+encodeURIComponent(record.id);

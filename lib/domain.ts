@@ -1,6 +1,7 @@
 import {uid,now,addDays,addMonths,type WorkspaceData,type Entry,type Milestone,type Collection,type History} from './model.ts';
 import {applyGovernanceCommand} from './governance.ts';
-export type Actor={name:string;email:string;role:string;governance:boolean;projects:string[];mailConfigured?:boolean};
+import {applyResolutionCommand,type SignerDirectoryEntry} from './resolutions.ts';
+export type Actor={name:string;email:string;role:string;governance:boolean;projects:string[];mailConfigured?:boolean;signerDirectory?:SignerDirectoryEntry[]};
 export function requireValue(condition:unknown,message:string):asserts condition{if(!condition)throw new Error(message)}
 const text=(v:any,max=10000)=>typeof v==='string'?v.trim().slice(0,max):'';
 const required=(v:any,label:string,max=10000)=>{const s=text(v,max);requireValue(s,label+' is required.');return s};
@@ -21,6 +22,7 @@ export function applyCommand(d:WorkspaceData,c:any,a:Actor):{message:string;id?:
  requireValue(c&&typeof c.type==='string','Choose an action.');
  requireValue(!['General member','Disabled'].includes(a.role),'This account can only read approved member updates.');
  const governanceResult=applyGovernanceCommand(d,c,a);if(governanceResult)return governanceResult;
+ const resolutionResult=applyResolutionCommand(d,c,a,a.signerDirectory||[]);if(resolutionResult)return resolutionResult;
  if(c.type==='attach_evidence'){
   requireValue(compliance(a),'Governance and compliance access is required.');
   const kind=c.collection;requireValue(['organization','members','committee','meetings','obligations','submissions','rules'].includes(kind),'Unsupported document destination.');

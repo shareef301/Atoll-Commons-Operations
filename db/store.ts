@@ -10,10 +10,15 @@ export type Session={workspaceId:string;revision:number;data:WorkspaceData;acces
 export class AppError extends Error{constructor(message:string,public status=400){super(message);this.name='AppError'}}
 export function db(){return database()}
 export function bucket(){return files()}
+export type SessionUser={userId:string;displayName:string;email:string};
 export async function session():Promise<Session>{
  const user=await getUser();if(!user)throw new AppError('Sign in to open your workspace.',401);
+ return sessionForUser(user);
+}
+/** Builds the same access-checked session for a browser cookie or a verified OAuth token. */
+export async function sessionForUser(user:SessionUser,{bootstrapOwner=true}={}):Promise<Session>{
  const email=user.email.toLowerCase();let access=await membership(email) as Access|null;
- if(!access){if(email!==runtimeConfig().ownerEmail)throw new AppError('Your account has no workspace access.',403);await bootstrap(user,seedData());access=await membership(email) as Access|null;}
+ if(!access){if(!bootstrapOwner||email!==runtimeConfig().ownerEmail)throw new AppError('Your account has no workspace access.',403);await bootstrap(user,seedData());access=await membership(email) as Access|null;}
  if(!access)throw new AppError('Your workspace could not be opened.',503);
  if(access.role==='Disabled')throw new AppError('Your workspace access has been disabled.',403);
  const row=await workspace(access.workspace_id);if(!row)throw new AppError('Workspace not found.',404);

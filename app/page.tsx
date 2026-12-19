@@ -3,5 +3,5 @@ import {requireUser} from './auth';
 export const dynamic='force-dynamic';
 export default async function Home(){
   await requireUser();
-  return <Workspace passwordAccess={process.env.AUTH_MODE === 'supabase'} />;
+  return <Workspace passwordAccess={process.env.AUTH_MODE === 'supabase'} connectedApps={process.env.MCP_ENABLED === 'true'} />;
 }
