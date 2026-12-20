@@ -10,6 +10,7 @@ People can choose to get a Telegram message when something needs them. Nobody ge
 | ExCo responses | Each ExCo member on an open request | They respond, or the request closes or passes its due date |
 | Draft reviews | Each ExCo reviewer of a member update awaiting review (not the author) | They approve or request changes |
 | Resolution outcomes | The person who sent a resolution | Sent once when it is fully signed or declined (within 14 days) |
+| Expense claims | Treasurer and full-access roles for claims waiting on them (never their own); the claimant when their claim is approved, not approved or repaid | The claim is decided, or 14 days after the outcome |
 | Requests to take a look | People a colleague named directly (in ChatGPT with `notify_people`) who can see the record | Sent once per request (within 14 days). Names only the type of record and who asked |
 
 Alerts follow the same rules as the in-app inbox. Each alert is sent once; a new version of a request alerts again. A message holds only the item's title, a short detail line and an **Open in Atoll Commons** button. People sign in to read and act, so Telegram never holds resolution text, decision papers or member data. Alerts are sent only for organization records, never for the sample workspace.
@@ -43,3 +44,7 @@ The connect link is personal, works once and expires after 15 minutes. Items alr
 - A disabled account cannot connect, and its existing link stops receiving alerts.
 - If someone blocks the bot, the link pauses itself and shows why on their page.
 - Rotating the bot token in BotFather changes the webhook secret. Redeploy with the new token.
+
+## Direct messages
+
+Anyone except general members can write a message and send it to the Telegram of workspace users who connected Telegram: from the profile menu (**Message people on Telegram**), from **Users & access**, or from ChatGPT with `send_telegram_message`. Up to 20 people and 1500 characters at a time, and 60 recipients an hour per sender. People who paused alerts or never connected are skipped and listed. Replies are not relayed, so the message says who to answer. Each delivered message, with its text and recipients, is kept in the audit log.

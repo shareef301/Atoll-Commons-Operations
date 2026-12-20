@@ -3,7 +3,7 @@ import {canDiscardEvidence} from '@/server/evidence-cleanup.mjs';
 import {session,save,visible,bucket,checkOrigin,responseError,AppError,projectAccess,canCollection,fileAccess} from '@/db/store';
 import {uid,now} from '@/lib/model';
 export const dynamic='force-dynamic';
-export async function POST(request:Request){let key:string|undefined;try{checkOrigin(request);const s=await session();const form=await (await boundedRequest(request,11*1024*1024)).formData();const f=form.get('file');const projectId=String(form.get('projectId')||'');const scope=String(form.get('scope')||'organization');
+export async function POST(request:Request){let key:string|undefined;try{checkOrigin(request);const s=await session();const form=await (await boundedRequest(request,11*1024*1024)).formData();const f=form.get('file');const scope=String(form.get('scope')||'organization');const projectId=scope==='claim'?'':String(form.get('projectId')||'');
  if(!(f instanceof File)||!f.size)throw new AppError('Choose a file to upload.');if(f.size>10*1024*1024)throw new AppError('Choose a file smaller than 10 MB.');
  const savedScope=s.access.role==='Treasurer'&&scope==='organization'?'finance':scope;
  if(!fileAccess(s,{projectId,scope:savedScope},true))throw new AppError('You cannot add evidence to this scope.',403);

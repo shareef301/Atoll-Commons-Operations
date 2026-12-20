@@ -38,7 +38,7 @@ export function emailLoginCode(value: string) {
   return /^OTP-([0-9]{6,10})$/i.exec(value)?.[1] ?? null;
 }
 
-const areas=['dashboard','governance','dues','finance','compliance','resolutions'];
+const areas=['dashboard','governance','dues','finance','compliance','resolutions','claims'];
 export function notificationDestination(kind:string,id:string){
   if(!id&&areas.includes(kind))return '/#'+kind;
   if(!/^[a-zA-Z0-9-]{1,80}$/.test(id))return null;

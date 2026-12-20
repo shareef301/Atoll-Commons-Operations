@@ -1,5 +1,6 @@
 'use client';
 import {useState,useEffect,useMemo,type ReactNode} from 'react';
+import {DatePicker} from '../date-picker';
 import {Plus,ArrowRight,Eye,Send,PenLine,Ban,Check,Loader2,Trash2,Stamp,ShieldCheck,Users,Mail,MonitorSmartphone,ArrowUp,ArrowDown,UserPlus,RotateCw,FileText,Clock3,CircleCheck,PenTool,Repeat} from 'lucide-react';
 import {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription} from '@/components/ui/dialog';
 import {Sheet,SheetContent,SheetHeader,SheetTitle,SheetDescription} from '@/components/ui/sheet';
@@ -221,7 +222,7 @@ function ResolutionEditor({record,from,onClose}:{record?:Entry;from?:string;onCl
    </select>,false,committees.length?undefined:'Set up committees under the Committees tab.')}
    {field('number','Resolution number',<input id="res-number" maxLength={60} value={v.number} onChange={e=>set('number',e.target.value)} placeholder="Automatic, e.g. BR/2026/001"/>)}
    {field('kind','Passed',<select id="res-kind" className="native-field" value={v.kind} onChange={e=>set('kind',e.target.value)}>{passageKinds.map(x=><option key={x} value={x}>{x==='Meeting'?'At a meeting':'By written resolution'}</option>)}</select>)}
-   {field('date','Resolution date',<input id="res-date" type="date" required value={v.date} onChange={e=>set('date',e.target.value)}/>)}
+   {field('date','Resolution date',<DatePicker id="res-date" required value={v.date} onChange={x=>set('date',x)}/>)}
    {v.kind==='Meeting'&&field('meetingId','Meeting',<select id="res-meetingId" className="native-field" required value={v.meetingId} onChange={e=>set('meetingId',e.target.value)}><option value="">Choose a meeting…</option>{data.meetings.map(m=><option key={m.id} value={m.id}>{m.title} · {formatDate(m.date,true)}{m.status!=='Finalized'?' (minutes not finalized)':''}</option>)}</select>,true)}
    {field('letterheadId','Letterhead',<select id="res-letterheadId" className="native-field" value={v.letterheadId} onChange={e=>set('letterheadId',e.target.value)}><option value="">Built-in header (organization name and registration)</option>{data.letterheads.filter(l=>l.status==='Active').map(l=><option key={l.id} value={l.id}>{l.title}</option>)}</select>,true,'Add your own PDF or image letterhead under the Letterheads tab.')}
    </div>

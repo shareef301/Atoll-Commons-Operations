@@ -42,6 +42,7 @@ const sections = {
   committees: 'Signing committee',
   letterheads: 'Letterhead',
   accessLinks: 'Your Operations access',
+  claims: 'Expense claim',
 } as const;
 type Topic = keyof typeof sections;
 export type Recipient = AccessSession['access'] & { id: string };
@@ -89,6 +90,13 @@ const actions: Record<string, string> = {
   'Reimbursement recorded': 'An expense was reimbursed',
   'Marked not reimbursable': 'An expense was marked not reimbursable',
   'Reimbursement reopened': 'An expense is awaiting reimbursement again',
+  'Expense claim submitted': 'An expense claim needs review',
+  'Expense claim approved': 'An expense claim was approved',
+  'Expense claim rejected': 'An expense claim was not approved',
+  'Expense claim withdrawn': 'An expense claim was withdrawn',
+  'Expense claim reimbursed': 'An expense claim was reimbursed',
+  'Expense claim marked not reimbursable': 'An expense claim will not be reimbursed',
+  'Expense claim awaiting reimbursement again': 'An expense claim is awaiting reimbursement again',
   Signed: 'Resolution signature recorded',
 };
 
@@ -155,6 +163,8 @@ function destination({ topic, row }: Target): Destination {
     case 'donations':
     case 'assets':
       return { section: 'finance' };
+    case 'claims':
+      return { section: 'claims' };
     case 'obligations':
     case 'submissions':
     case 'rules':
@@ -178,7 +188,9 @@ function relevant(
   const email = emailAddress(access.email);
   if (
     !mailbox(email) ||
-    ['Disabled', 'General member', 'External signatory'].includes(access.role)
+    ['Disabled', 'External signatory'].includes(access.role) ||
+    // A general member hears only about their own expense claims.
+    (access.role === 'General member' && topic !== 'claims')
   )
     return false;
   // A role change goes to the affected login only. New invitations remain manual.
@@ -259,6 +271,12 @@ function relevant(
     case 'duesAccounts':
     case 'duesPayments':
       return p.duesWrite;
+    case 'claims':
+      // Finance hears about new and settled claims; the claimant about decisions on theirs.
+      return (
+        named(row.claimantEmail) ||
+        (p.finance && event.action !== 'Expense claim approved' && event.action !== 'Expense claim rejected')
+      );
     case 'governanceSettings':
       return p.communications;
     case 'decisions':
@@ -300,6 +318,7 @@ function relevant(
         String(row.scope).startsWith('resolution:')
       )
         return false;
+      if (row.scope === 'claim') return false;
       if (row.scope === 'dues') return p.duesWrite;
       if (row.scope === 'finance') return p.finance;
       if (row.scope === 'exco') return p.governance;

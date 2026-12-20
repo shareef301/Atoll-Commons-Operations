@@ -8,7 +8,8 @@ import {ALERT_CATEGORIES} from '@/lib/notifications';
 import type {Entry} from '@/lib/model';
 export const dynamic='force-dynamic';
 const codeLive=(link?:Entry)=>!!link?.codeHash&&Date.parse(link.codeExpires||'')>Date.now();
-export const metadata={title:'Telegram alerts · Atoll Commons',referrer:'no-referrer'};
+// No referrer override: Chrome then sends "Origin: null" on form posts, which the same-origin check rejects.
+export const metadata={title:'Telegram alerts · Atoll Commons'};
 
 export default async function Notifications({searchParams}:{searchParams:Promise<{done?:string;error?:string}>}){
  if(!telegramEnabled())notFound();

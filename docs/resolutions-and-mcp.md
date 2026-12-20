@@ -55,6 +55,6 @@ The app is an MCP server at `https://<APP_URL>/api/mcp` with its own OAuth 2.1 a
 - Tokens are stored only as SHA-256 hashes. Access tokens last 30 minutes. Refresh tokens last 30 days, rotate on use, and replaying an old one revokes the whole grant.
 - People can see and disconnect their apps at `/account/connections`.
 
-**Tools:** `whoami`, `workspace_overview`, `search`, `fetch`, `list_records`, `get_record`, `list_signatories`, `draft_board_resolution`, `create_project_proposal`, `send_resolution_for_signature`, `void_resolution`, `supersede_resolution`, `sign_resolution`, `decline_resolution`, `remind_signatory`, `replace_signatory`, `notify_people`, `workspace_action`, `describe_action`, `list_users`, `manage_user_access`, `switch_workspace`, `log_expense`.
+**Tools:** `whoami`, `workspace_overview`, `search`, `fetch`, `list_records`, `get_record`, `list_signatories`, `draft_board_resolution`, `create_project_proposal`, `send_resolution_for_signature`, `void_resolution`, `supersede_resolution`, `sign_resolution`, `decline_resolution`, `remind_signatory`, `replace_signatory`, `notify_people`, `workspace_action`, `describe_action`, `list_users`, `manage_user_access`, `switch_workspace`, `log_expense`, `submit_expense_claim`, `review_expense_claim`, `send_telegram_message`.
 
 OAuth tables are not part of `npm run backup`. After a restore, people simply reconnect.

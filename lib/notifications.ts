@@ -13,6 +13,7 @@ export const ALERT_CATEGORIES=[
  {id:'reviews',label:'Draft reviews',help:'A member update is waiting for your review.'},
  {id:'outcomes',label:'Resolution outcomes',help:'A resolution you sent is fully signed or was declined.'},
  {id:'requests',label:'Requests to take a look',help:'Someone asked you directly to look at a record.'},
+ {id:'claims',label:'Expense claims',help:'A claim needs your review, or one of yours was decided or paid.'},
 ] as const;
 export type AlertCategory=typeof ALERT_CATEGORIES[number]['id'];
 export type Alert={key:string;category:AlertCategory;heading:string;title:string;detail:string;kind:string;id?:string};
@@ -21,7 +22,8 @@ const OUTCOME_DAYS=14;
 const recent=(iso:unknown,at:Date)=>typeof iso==='string'&&at.getTime()-Date.parse(iso)<=OUTCOME_DAYS*86400000;
 
 /** Everything currently waiting on this person, newest records first. */
-export function pendingAlerts(d:WorkspaceData,email:string,at=new Date()):Alert[]{
+const CLAIM_REVIEWERS=['System owner','Compliance secretary','Treasurer'];
+export function pendingAlerts(d:WorkspaceData,email:string,at=new Date(),role=''):Alert[]{
  const me=emailAddress(email);const today=todayMaldives(at);const out:Alert[]=[];
  if(d.mode!=='live'||!me)return out;
  for(const r of d.resolutions||[]){
@@ -51,11 +53,20 @@ export function pendingAlerts(d:WorkspaceData,email:string,at=new Date()):Alert[
   if(!(e.recipients||[]).includes(me))continue;
   out.push({key:'ask:'+e.id,category:'requests',heading:'Please take a look',title:e.link.label,detail:'Asked by '+e.actor,kind:e.link.kind,id:e.link.id});
  }
+ // Expense claims: reviewers see claims waiting on them; claimants hear the outcome of theirs.
+ for(const r of d.claims||[]){
+  const mine=emailAddress(r.claimantEmail)===me;
+  if(r.status==='Submitted'&&!mine&&CLAIM_REVIEWERS.includes(role))out.push({key:'claim:'+r.id,category:'claims',heading:'Expense claim to review',title:r.title,detail:'From '+r.claimant,kind:'claims'});
+  if(!mine)continue;
+  if(['Approved','Rejected'].includes(r.status)&&recent(r.decidedAt,at))out.push({key:'claimed:'+r.id+':'+r.status,category:'claims',heading:r.status==='Approved'?'Your expense claim was approved':'Your expense claim was not approved',title:r.title,detail:r.status==='Approved'?'Reimbursement follows':'Open the claim to see why',kind:'claims'});
+  const t=r.transactionId&&d.transactions.find(x=>x.id===r.transactionId);
+  if(t&&t.reimbursement==='Reimbursed'&&recent(t.reimbursedAt+'T12:00:00Z',at))out.push({key:'claimpaid:'+r.id+':'+t.reimbursedAt,category:'claims',heading:'Your expense claim was reimbursed',title:r.title,detail:'Paid '+t.reimbursedAt,kind:'claims'});
+ }
  return out;
 }
 
 /** The alerts this link should receive, honouring the person's chosen categories. */
-export function alertsFor(d:WorkspaceData,link:Entry,at=new Date()){
+export function alertsFor(d:WorkspaceData,link:Entry,at=new Date(),role=''){
  const off=new Set<string>(Array.isArray(link.mutedCategories)?link.mutedCategories:[]);
- return pendingAlerts(d,link.email,at).filter(a=>!off.has(a.category));
+ return pendingAlerts(d,link.email,at,role).filter(a=>!off.has(a.category));
 }
