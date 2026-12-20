@@ -43,7 +43,13 @@ test('write tools require both the ops.write consent and an app role that may wr
  const d=workspace();
  assert.ok(!(await listed(ctx(session(d,'owner@example.test','System owner')))).includes('draft_board_resolution'),'read-only grant lists no write tools');
  assert.ok((await listed(ctx(session(d,'owner@example.test','System owner'),['ops.read','ops.write']))).includes('draft_board_resolution'));
- assert.ok(!(await listed(ctx(session(d,'lead@example.test','Project lead',['ac-01']),['ops.read','ops.write']))).includes('draft_board_resolution'),'not a resolution manager');
+ // The list is the same for every writing connection (ChatGPT keeps a copy); the role is checked on each call.
+ const lead=ctx(session(d,'lead@example.test','Project lead',['ac-01']),['ops.read','ops.write']);
+ assert.ok((await listed(lead)).includes('draft_board_resolution'));
+ const refused=await call(lead,'draft_board_resolution',{title:'x',date:'2026-12-01',kind:'Written resolution',clauses:['x'],signers:[{email:'lead@example.test',office:'x'}]});
+ assert.equal(refused.isError,true);assert.match(refused.content[0].text,/role does not allow/);assert.equal(d.resolutions.length,0);
+ const me=(await call(lead,'whoami',{})).structuredContent;
+ assert.ok(!me.actionsAllowedForYourRole.includes('draft_board_resolution'));assert.ok(me.actionsAllowedForYourRole.includes('notify_people'));assert.equal(me.server.version,'local');
  const readOnly=await call(ctx(session(d,'owner@example.test','System owner')),'create_project_proposal',{title:'x'});
  assert.equal(readOnly.isError,true);assert.match(readOnly.content[0].text,/reading only/);
  assert.equal(d.projects.length,3);
@@ -74,7 +80,7 @@ test('drafting a resolution through MCP goes through the same rules and stays a 
  const ok=await call(c,'draft_board_resolution',{title:'Bank account',date:'2026-12-01',kind:'Written resolution',clauses:['Open an account.'],signers:[{email:'lead@example.test',office:'Treasurer'}]});
  assert.equal(ok.isError,undefined);assert.equal(d.resolutions[0].status,'Draft');assert.match(ok.structuredContent.review,/#resolutions\?id=/);
  assert.match(d.audit[0].actor,/via ChatGPT/);assert.equal(d.resolutions[0].history[0].actor,'owner@example.test (via ChatGPT)');
- const tools=await listed(c);for(const forbidden of ['sign_resolution','decline_resolution','member_access','mode_switch'])assert.ok(!tools.includes(forbidden),'nothing to sign, and access is managed only in the app');
+ const tools=await listed(c);for(const listed of ['sign_resolution','decline_resolution'])assert.ok(tools.includes(listed),'always listed; the server checks whose turn it is');for(const forbidden of ['member_access','mode_switch'])assert.ok(!tools.includes(forbidden),'access is managed only in the app');
 });
 
 test('every app action is available to a writing connection, with the same rules',async()=>{
@@ -85,7 +91,8 @@ test('every app action is available to a writing connection, with the same rules
  assert.equal(notified.isError,undefined);assert.deepEqual(actions.at(-1),{action:'notify',id:'ac-01',args:{people:['lead@example.test']}});
  const readOnly=await listed(ctx(session(d,'owner@example.test','System owner')));
  for(const name of ['void_resolution','send_resolution_for_signature','workspace_action','sign_resolution','notify_people'])assert.ok(!readOnly.includes(name),'read-only grant: '+name);
- assert.ok(!(await listed(ctx(session(d,'member@example.test','General member'),['ops.read','ops.write']))).includes('send_resolution_for_signature'),'not a resolution manager');
+ const member=await call(ctx(session(d,'member@example.test','General member'),['ops.read','ops.write']),'send_resolution_for_signature',{id:'x'});
+ assert.equal(member.isError,true,'not a resolution manager');assert.match(member.content[0].text,/role does not allow/);
  // Draft, revise, send and void.
  const first=await call(owner,'draft_board_resolution',{title:'Contact point',date:'2026-12-01',kind:'Written resolution',clauses:['Appoint a contact.'],signers:[{email:'lead@example.test',office:'Treasurer'}]});
  const id=first.structuredContent.id;
@@ -112,5 +119,5 @@ test('signing through the connector needs the signer\'s turn and explicit confir
  assert.equal(unconfirmed.isError,true);assert.match(unconfirmed.content[0].text,/confirm/);
  await call(c,'sign_resolution',{id:'r9',method:'saved',confirm:true});
  assert.deepEqual(actions.at(-1),{action:'sign',id:'r9',args:{method:'saved',typedName:undefined,consent:true}});
- assert.ok(!(await listed(ctx(session(d,'lead@example.test','Project lead',['ac-01']),['ops.read','ops.write']))).includes('sign_resolution'),'not their signature to give');
+ assert.ok((await listed(ctx(session(d,'lead@example.test','Project lead',['ac-01']),['ops.read','ops.write']))).includes('sign_resolution'),'listed for every writing connection; signResolution refuses anyone whose turn it is not');
 });
