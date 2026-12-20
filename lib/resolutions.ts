@@ -285,7 +285,7 @@ export function applyReplacement(d:WorkspaceData,r:Entry,a:ResolutionActor,{old,
  if(mail)queueSignatureMail(d,r);
  return {message:signer.name+' replaces '+old.name+'. The PDF was reissued with the new name; signatures already given are kept.'};
 }
-export function recordSignature(d:WorkspaceData,r:Entry,a:ResolutionActor,proof:{method:'drawn'|'typed';fileId?:string;typedName?:string;sha256:string;ip:string;userAgent:string;mail:boolean;channel?:'workspace login'|'email link'}){
+export function recordSignature(d:WorkspaceData,r:Entry,a:ResolutionActor,proof:{method:'drawn'|'typed';fileId?:string;typedName?:string;sha256:string;ip:string;userAgent:string;mail:boolean;channel?:'workspace login'|'email link'|'connected app'}){
  const signer=signingTurn(r,a.email);check(signer,'This resolution is not awaiting your signature.');
  Object.assign(signer!,{status:'Signed',signedAt:now(),documentSha256:r.documentSha256,channel:proof.channel||'workspace login',method:proof.method,signatureFileId:proof.fileId||null,typedName:proof.typedName||null,signatureSha256:proof.sha256,ip:proof.ip,userAgent:proof.userAgent.slice(0,300)});
  record(d,a,r,'Signed',signer!.name+' · '+signer!.office);

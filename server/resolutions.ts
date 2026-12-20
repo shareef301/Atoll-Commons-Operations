@@ -153,7 +153,7 @@ function orphanedImage(s:Session,old?:Entry){
  s.data.files=s.data.files.filter(f=>f!==file);return file.key as string;
 }
 
-export async function signResolution(s:Session,id:string,input:SignInput,meta:{ip:string;userAgent:string;channel?:'workspace login'|'email link'},operationId:string){
+export async function signResolution(s:Session,id:string,input:SignInput,meta:{ip:string;userAgent:string;channel?:'workspace login'|'email link'|'connected app'},operationId:string){
  const r=resolution(s,id);
  if(!signingTurn(r,s.user.email))throw new AppError('This resolution is not awaiting your signature.',403);
  if(input.consent!==true)throw new AppError('Confirm that you agree to sign electronically.');

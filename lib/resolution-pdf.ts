@@ -215,7 +215,7 @@ export async function completeResolution({sent,resolution:r,stamps,events,organi
   L.ensure(70);
   L.paragraph(s.name+' · '+s.office,{font:fonts.bold,size:10,gap:1});
   L.paragraph(plain(s.email),{size:9,color:muted,gap:1});
-  L.paragraph('Signed '+maldivesTime(s.signedAt)+' · '+(s.method==='drawn'?'drawn signature':'typed signature')+' · '+(s.channel==='email link'?'personal link emailed to this address':'authenticated workspace login'),{size:9,gap:1});
+  L.paragraph('Signed '+maldivesTime(s.signedAt)+' · '+(s.method==='drawn'?'drawn signature':'typed signature')+' · '+(s.channel==='email link'?'personal link emailed to this address':s.channel==='connected app'?'connected app authorized by this signed-in account, on the signer\'s instruction':'authenticated workspace login'),{size:9,gap:1});
   L.paragraph(plain('IP '+(s.ip||'not recorded')+' · '+(s.userAgent||'device not recorded')),{size:8,color:muted,gap:1});
   if(s.documentSha256&&s.documentSha256!==r.documentSha256)L.paragraph('Signed on the earlier version SHA-256 '+s.documentSha256+' (same wording; reissued after a signatory change)',{size:7.5,color:muted,gap:1});
   L.paragraph('Signature image SHA-256 '+s.signatureSha256,{size:7.5,color:muted,gap:8});
@@ -227,7 +227,7 @@ export async function completeResolution({sent,resolution:r,stamps,events,organi
  L.y-=6;L.paragraph('Event history',{font:fonts.bold,size:12,gap:6});
  for(const e of events)L.paragraph(plain(e.actor+' · '+e.action+' · '+e.detail),{hanging:maldivesTime(e.at),hangingFont:fonts.regular,size:8.5,gap:2});
  L.y-=8;
- L.paragraph('Each signatory either signed in to the organization workspace with their assigned email account or opened a personal signing link sent only to their email address, and confirmed their intent to sign electronically. The signatures above were applied to the document identified by the SHA-256 value shown; the pages before this certificate are that document with signatures added. This record does not by itself establish that any meeting, quorum or other procedural requirement was met.',{size:8.5,color:muted,font:fonts.italic});
+ L.paragraph('Each signatory either signed in to the organization workspace with their assigned email account (directly, or through a connected app they authorized and instructed) or opened a personal signing link sent only to their email address, and confirmed their intent to sign electronically. The signatures above were applied to the document identified by the SHA-256 value shown; the pages before this certificate are that document with signatures added. This record does not by itself establish that any meeting, quorum or other procedural requirement was met.',{size:8.5,color:muted,font:fonts.italic});
  doc.setModificationDate(new Date());
  return doc.save();
 }

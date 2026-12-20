@@ -46,11 +46,12 @@ The app is an MCP server at `https://<APP_URL>/api/mcp` with its own OAuth 2.1 a
 
 - Every MCP request rebuilds the person's normal session. It then returns only the output of the same `projectWorkspace` permission projection the web app uses, so a token can never see more than its owner sees in the app.
 - Access is rechecked on every request. Disabling someone, removing their membership, deleting or banning their Supabase user, or re-creating the account under the same email cuts the connection off immediately.
-- Read-only by default. The optional "create drafts" consent (`ops.write`) allows only `draft_board_resolution` (resolution managers) and `create_project_proposal` (roles that can create projects). Both go through the app's normal command rules, and the audit log shows them as "… (via ChatGPT)".
-- Signing, sending for signature, approvals, filings, workspace switching and access management are not exposed.
+- Read-only by default. The optional "act for you" consent (`ops.write`) allows every action the person's own role allows in the app: drafting and revising, sending for signature, voiding, reminding or replacing a signatory, signing or declining, and every other workspace action (`workspace_action`). Each one runs through the same rules as the app, so a role that cannot do something in the app cannot do it here either. The audit log and resolution history show them as "… (via ChatGPT)".
+- Signing needs the person's own turn to sign and an explicit `confirm: true` from the conversation. It uses their saved signature or their typed name. The certificate records the channel as "connected app authorized by this signed-in account".
+- Workspace switching and access management stay in the app only.
 - Tokens are stored only as SHA-256 hashes. Access tokens last 30 minutes. Refresh tokens last 30 days, rotate on use, and replaying an old one revokes the whole grant.
 - People can see and disconnect their apps at `/account/connections`.
 
-**Tools:** `whoami`, `workspace_overview`, `search`, `fetch`, `list_records`, `get_record`, `list_signatories`, `draft_board_resolution`, `create_project_proposal`.
+**Tools:** `whoami`, `workspace_overview`, `search`, `fetch`, `list_records`, `get_record`, `list_signatories`, `draft_board_resolution`, `create_project_proposal`, `send_resolution_for_signature`, `void_resolution`, `sign_resolution`, `decline_resolution`, `remind_signatory`, `replace_signatory`, `workspace_action`.
 
 OAuth tables are not part of `npm run backup`. After a restore, people simply reconnect.
