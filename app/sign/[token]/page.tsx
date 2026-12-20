@@ -3,6 +3,7 @@ import {FileSignature,TriangleAlert,CircleCheck,Clock3,Download,ShieldCheck} fro
 import {externalSigning} from '@/server/resolutions';
 import {signingTurn,resolutionDateLabel} from '@/lib/resolutions';
 import {ResolutionPaper} from '@/app/views/resolution-paper';
+import {PdfPages} from '@/app/views/pdf-pages';
 import {ExternalSignPanel} from './panel';
 export const dynamic='force-dynamic';
 export const metadata:Metadata={title:'Sign resolution · Atoll Commons',robots:{index:false,follow:false},referrer:'no-referrer'};
@@ -34,7 +35,7 @@ export default async function ExternalSign({params}:{params:Promise<{token:strin
  return <main className="external-sign">
   <header className="external-sign-head"><div><p className="eyebrow">{org.name} · Signature request</p><h1>{r.title}</h1><p className="metadata">{r.number} · Resolution of the {r.body} · {resolutionDateLabel(r.date)}</p></div><a className="button" href={base} target="_blank" rel="noreferrer noopener"><Download size={16}/> Download PDF</a></header>
   <div className="external-sign-grid">
-   <section className="external-sign-doc"><ResolutionPaper r={r} orgName={org.name} registration={org.registration} meetingTitle={meeting?.title} meetingDate={meeting?.date}/></section>
+   <section className="external-sign-doc"><PdfPages src={base+(r.status==='Completed'&&r.finalFileId?'?version=signed':'')} title={r.number+' '+r.title} fallback={<ResolutionPaper r={r} orgName={org.name} registration={org.registration} meetingTitle={meeting?.title} meetingDate={meeting?.date}/>}/></section>
    <aside className="panel external-sign-panel">
     <p className="eyebrow">Signing as</p>
     <h2>{signer.name}</h2><p className="metadata">{signer.office} · {signer.email}</p>
