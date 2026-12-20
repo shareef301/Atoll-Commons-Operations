@@ -21,6 +21,7 @@ const actions:{action:string;id:string;args:Record<string,unknown>}[]=[];
 function ctx(s:AccessSession,scopes=['ops.read']):McpContext{
  return {scopes,origin:'https://ops.example.test',clientName:'ChatGPT',loadSession:async()=>s,
   resolutionAction:async(_sess,action,id,args)=>{actions.push({action,id,args});return {message:'done: '+action};},
+  notify:async(_sess,id,people)=>{actions.push({action:'notify',id,args:{people}});return {message:'notified',notified:[],skipped:[]};},
   runCommand:async(sess,command)=>{const a:Actor={name:sess.user.displayName+' (via ChatGPT)',email:sess.user.email,role:sess.access.role,governance:false,projects:JSON.parse(sess.access.projects),signerDirectory:directory};
    // Mirrors runWorkspaceCommand, which reports rule refusals as AppError.
    try{return applyCommand(sess.data,command,a)}catch(e){throw Object.assign(new Error((e as Error).message),{name:'AppError',status:400})}}};
@@ -79,9 +80,11 @@ test('drafting a resolution through MCP goes through the same rules and stays a 
 test('every app action is available to a writing connection, with the same rules',async()=>{
  const d=workspace();const owner=ctx(session(d,'owner@example.test','System owner'),['ops.read','ops.write']);
  const tools=await listed(owner);
- for(const name of ['void_resolution','send_resolution_for_signature','remind_signatory','replace_signatory','workspace_action'])assert.ok(tools.includes(name),name);
+ for(const name of ['void_resolution','send_resolution_for_signature','remind_signatory','replace_signatory','workspace_action','notify_people'])assert.ok(tools.includes(name),name);
+ const notified=await call(owner,'notify_people',{recordId:'ac-01',people:['lead@example.test']});
+ assert.equal(notified.isError,undefined);assert.deepEqual(actions.at(-1),{action:'notify',id:'ac-01',args:{people:['lead@example.test']}});
  const readOnly=await listed(ctx(session(d,'owner@example.test','System owner')));
- for(const name of ['void_resolution','send_resolution_for_signature','workspace_action','sign_resolution'])assert.ok(!readOnly.includes(name),'read-only grant: '+name);
+ for(const name of ['void_resolution','send_resolution_for_signature','workspace_action','sign_resolution','notify_people'])assert.ok(!readOnly.includes(name),'read-only grant: '+name);
  assert.ok(!(await listed(ctx(session(d,'member@example.test','General member'),['ops.read','ops.write']))).includes('send_resolution_for_signature'),'not a resolution manager');
  // Draft, revise, send and void.
  const first=await call(owner,'draft_board_resolution',{title:'Contact point',date:'2026-12-01',kind:'Written resolution',clauses:['Appoint a contact.'],signers:[{email:'lead@example.test',office:'Treasurer'}]});

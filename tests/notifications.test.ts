@@ -27,8 +27,11 @@ import {
 import {
   queueUpdates,
   updateAllowed,
+  updateMessage,
+  prepareAttention,
   type Recipient,
 } from '../server/notifications.ts';
+import { pendingAlerts } from '../lib/notifications.ts';
 
 // No live provider, secrets, workspace or personal addresses in this suite.
 const config = {
@@ -717,4 +720,52 @@ void test('internal signature delivery requires an active workspace login at dis
   });
   assert.equal(sent, false);
   assert.equal(d.mailOutbox[0].status, 'Cancelled');
+});
+
+test('a direct request reaches only the named people who can see the record, with no free text', () => {
+  const d = live();
+  const project = d.projects[0];
+  const session = (who: Recipient) => ({
+    data: d,
+    revision: 1,
+    access: who,
+    user: { email: who.email, displayName: who.name },
+    members: all,
+  });
+  const { event, notified, skipped } = prepareAttention(
+    session(admin),
+    project.id,
+    [lead.email, 'reviewer', 'other', general.email, disabled.email, admin.email, 'nobody@example.test'],
+    'ChatGPT',
+  );
+  assert.deepEqual(notified.map((n) => n.email), [lead.email, reviewer.email]);
+  assert.deepEqual(
+    Object.fromEntries(skipped.map((x) => [x.person, x.reason])),
+    {
+      other: 'They cannot see this record.',
+      [general.email]: 'Their role only receives approved member updates.',
+      [disabled.email]: 'Their access is disabled.',
+      [admin.email]: 'That is you.',
+      'nobody@example.test': 'Not a workspace user.',
+    },
+  );
+  assert.equal(event.actor, 'owner (via ChatGPT)');
+  d.audit.unshift(event);
+  assert.deepEqual(recipients(d), [lead.email, reviewer.email].sort(), 'nobody else is emailed');
+  const job = d.mailOutbox.find((j) => j.to === lead.email)!;
+  assert.ok(updateAllowed(d, job, all));
+  const mail = updateMessage(d, job, config.origin);
+  assert.equal(mail.subject, 'Atoll Commons · Please take a look: Project');
+  assert.ok(!mail.text.includes(project.title), 'the record title stays in the app');
+  // Telegram alert for the same request, for the named people only.
+  const alert = pendingAlerts(d, lead.email).find((a) => a.key === 'ask:' + event.id);
+  assert.deepEqual(
+    alert && { category: alert.category, title: alert.title, kind: alert.kind, id: alert.id },
+    { category: 'requests', title: 'Project', kind: 'project', id: project.id },
+  );
+  assert.ok(!pendingAlerts(d, vp.email).some((a) => a.category === 'requests'));
+  // No repeat within six hours, and members without write roles cannot ask.
+  assert.throws(() => prepareAttention(session(admin), project.id, [lead.email]), /Already asked/);
+  assert.throws(() => prepareAttention(session(general), project.id, [lead.email]), /cannot send requests/);
+  assert.throws(() => prepareAttention(session(other), project.id, [lead.email]), /not found in your view/);
 });

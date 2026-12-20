@@ -10,6 +10,7 @@ People can choose to get a Telegram message when something needs them. Nobody ge
 | ExCo responses | Each ExCo member on an open request | They respond, or the request closes or passes its due date |
 | Draft reviews | Each ExCo reviewer of a member update awaiting review (not the author) | They approve or request changes |
 | Resolution outcomes | The person who sent a resolution | Sent once when it is fully signed or declined (within 14 days) |
+| Requests to take a look | People a colleague named directly (in ChatGPT with `notify_people`) who can see the record | Sent once per request (within 14 days). Names only the type of record and who asked |
 
 Alerts follow the same rules as the in-app inbox. Each alert is sent once; a new version of a request alerts again. A message holds only the item's title, a short detail line and an **Open in Atoll Commons** button. People sign in to read and act, so Telegram never holds resolution text, decision papers or member data. Alerts are sent only for organization records, never for the sample workspace.
 

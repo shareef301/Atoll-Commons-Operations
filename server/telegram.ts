@@ -94,7 +94,7 @@ export async function sendTelegramTest(workspaceId:string,email:string,send:Send
 // ---------- the bot ----------
 const escape=(value:string|number|undefined)=>String(value??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]!));
 export function alertMessage(alert:Alert,origin:string){
- const url=origin+'/open?kind='+alert.kind+'&id='+encodeURIComponent(alert.id);
+ const url=origin+'/open?kind='+alert.kind+(alert.id?'&id='+encodeURIComponent(alert.id):'');
  const secure=url.startsWith('https://');
  return {text:'<b>'+escape(alert.heading)+'</b>\n'+escape(alert.title)+'\n<i>'+escape(alert.detail)+'</i>'+(secure?'':'\n\n'+escape(url)),parse_mode:'HTML',link_preview_options:{is_disabled:true},
   ...(secure?{reply_markup:{inline_keyboard:[[{text:'Open in Atoll Commons',url}]]}}:{})};

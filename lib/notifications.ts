@@ -12,9 +12,10 @@ export const ALERT_CATEGORIES=[
  {id:'decisions',label:'ExCo responses',help:'An ExCo request needs your response.'},
  {id:'reviews',label:'Draft reviews',help:'A member update is waiting for your review.'},
  {id:'outcomes',label:'Resolution outcomes',help:'A resolution you sent is fully signed or was declined.'},
+ {id:'requests',label:'Requests to take a look',help:'Someone asked you directly to look at a record.'},
 ] as const;
 export type AlertCategory=typeof ALERT_CATEGORIES[number]['id'];
-export type Alert={key:string;category:AlertCategory;heading:string;title:string;detail:string;kind:'resolutions'|'decisions'|'communications';id:string};
+export type Alert={key:string;category:AlertCategory;heading:string;title:string;detail:string;kind:string;id?:string};
 
 const OUTCOME_DAYS=14;
 const recent=(iso:unknown,at:Date)=>typeof iso==='string'&&at.getTime()-Date.parse(iso)<=OUTCOME_DAYS*86400000;
@@ -43,6 +44,12 @@ export function pendingAlerts(d:WorkspaceData,email:string,at=new Date()):Alert[
   if(!reviewer||r.status!=='Awaiting review'||r.author===me)continue;
   if((r.approvals||[]).some((x:any)=>x.email===me&&x.version===r.version))continue;
   out.push({key:'rev:'+r.id+':'+r.version,category:'reviews',heading:'Draft review requested',title:r.title,detail:'Member update · version '+r.version,kind:'communications',id:r.id});
+ }
+ // Direct requests from a colleague. The alert names only the type of record.
+ for(const e of d.audit||[]){
+  if(e.action!=='Attention requested'||!e.link||!recent(e.at,at))continue;
+  if(!(e.recipients||[]).includes(me))continue;
+  out.push({key:'ask:'+e.id,category:'requests',heading:'Please take a look',title:e.link.label,detail:'Asked by '+e.actor,kind:e.link.kind,id:e.link.id});
  }
  return out;
 }
