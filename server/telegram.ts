@@ -2,6 +2,8 @@ import {createHash,createHmac,randomBytes,timingSafeEqual} from 'node:crypto';
 import {membership,members,workspace,saveWorkspace} from './records.mjs';
 import {normalizeWorkspace,uid,now,type WorkspaceData,type Entry} from '../lib/model.ts';
 import {alertsFor,ALERT_CATEGORIES,type Alert} from '../lib/notifications.ts';
+import {applyMeetingCommand} from '../lib/meetings.ts';
+import {attendeesOf} from '../lib/calendar.ts';
 
 // Opt-in Telegram alerts. Nobody receives anything until they connect their
 // own chat from their account page: the app issues a one-time code, the person
@@ -99,16 +101,54 @@ export function directMessage(sender:string,text:string,origin=String(process.en
  return {text:'<b>Message from '+escape(sender)+'</b>\n\n'+escape(text)+'\n\n<i>Sent through Atoll Commons. Replies here are not passed on: answer '+escape(sender)+' directly.</i>',parse_mode:'HTML',link_preview_options:{is_disabled:true},
   ...(secure?{reply_markup:{inline_keyboard:[[{text:'Open Atoll Commons',url}]]}}:{})};
 }
+// Meeting replies from the message itself. Telegram limits callback data to 64 bytes.
+const REPLIES={A:{response:'Accepted',label:'Yes'},T:{response:'Tentative',label:'Maybe'},D:{response:'Declined',label:'No'}} as const;
+type ReplyCode=keyof typeof REPLIES;
+const RSVP=/^rsvp:([a-zA-Z0-9-]{1,50}):([ATD])$/;
+export function rsvpButtons(meetingId:string,chosen?:string){
+ return (Object.keys(REPLIES) as ReplyCode[]).map(code=>({text:(REPLIES[code].response===chosen?'✓ ':'')+REPLIES[code].label,callback_data:'rsvp:'+meetingId+':'+code}));
+}
 export function alertMessage(alert:Alert,origin:string){
  const url=origin+'/open?kind='+alert.kind+(alert.id?'&id='+encodeURIComponent(alert.id):'');
  const secure=url.startsWith('https://');
- return {text:'<b>'+escape(alert.heading)+'</b>\n'+escape(alert.title)+'\n<i>'+escape(alert.detail)+'</i>'+(secure?'':'\n\n'+escape(url)),parse_mode:'HTML',link_preview_options:{is_disabled:true},
-  ...(secure?{reply_markup:{inline_keyboard:[[{text:'Open in Atoll Commons',url}]]}}:{})};
+ const rows:{text:string;url?:string;callback_data?:string}[][]=[];
+ if(alert.rsvp)rows.push(rsvpButtons(alert.rsvp));
+ if(alert.join)rows.push([{text:'Join online meeting',url:alert.join}]);
+ if(secure)rows.push([{text:'Open in Atoll Commons',url}]);
+ return {text:'<b>'+escape(alert.heading)+'</b>\n'+escape(alert.title)+'\n<i>'+escape(alert.detail)+'</i>'+(alert.rsvp?'\n\nAre you going?':'')+(secure?'':'\n\n'+escape(url)),parse_mode:'HTML',link_preview_options:{is_disabled:true},
+  ...(rows.length?{reply_markup:{inline_keyboard:rows}}:{})};
+}
+
+/** A Yes/Maybe/No button under a meeting invitation. Saved as the person's own reply, with the same rules as the app. */
+async function meetingReply(query:any,{workspaceId,send,store,role}:{workspaceId:string;send:Send;store:Store;role:(email:string)=>Promise<string|undefined>}){
+ const answer=(text:string)=>telegramApi('answerCallbackQuery',{callback_query_id:query.id,text,show_alert:false},send);
+ const chat=query.message?.chat;const match=RSVP.exec(String(query.data||''));
+ if(!chat||chat.type!=='private'||!match)return answer('This button no longer works.');
+ const chatId=String(chat.id),[,meetingId,code]=match as unknown as [string,string,ReplyCode];
+ const row=await (store.load||workspace)(workspaceId);const current=row?normalizeWorkspace(JSON.parse(row.data)):null;
+ const meeting=current?.meetings.find(m=>m.id===meetingId);
+ // The chat may be linked to more than one login: use the one that is invited.
+ const link=current?.telegramLinks.find(l=>l.chatId===chatId&&meeting&&attendeesOf(meeting).some(p=>p.email===l.email));
+ if(!link)return answer('This chat is not linked to anyone invited to this meeting.');
+ const access=await role(link.email);
+ if(!access||access==='Disabled')return answer('Your access is disabled.');
+ let saved='';
+ try{
+  saved=await change(workspaceId,d=>{
+   const m=d.meetings.find(x=>x.id===meetingId);const p=m&&attendeesOf(m).find(x=>x.email===link.email);
+   applyMeetingCommand(d,{type:'meeting_rsvp',id:meetingId,response:REPLIES[code].response,note:'Replied in Telegram'},{name:p?.name||link.email,email:link.email,role:access,governance:false,projects:[]});
+   return REPLIES[code].label;
+  },store);
+ }catch(error){return answer((error as Error).message);}
+ const keyboard=(query.message?.reply_markup?.inline_keyboard||[]).map((r:any[])=>r.some(b=>String(b.callback_data||'').startsWith('rsvp:'))?rsvpButtons(meetingId,REPLIES[code].response):r);
+ await telegramApi('editMessageReplyMarkup',{chat_id:chatId,message_id:query.message.message_id,reply_markup:{inline_keyboard:keyboard}},send).catch(()=>{});
+ return answer('Reply saved: '+saved+'. You can change it here or in the app.');
 }
 const HELP='This bot sends Atoll Commons alerts to people who turn them on.\n\nTo connect: sign in to Atoll Commons, open Telegram alerts from your profile and tap Connect Telegram.\n\n/stop pauses alerts · /status shows what is connected';
 
 /** Handles one Telegram update. Only private chats and a few commands are understood. */
 export async function handleTelegramUpdate(update:any,{workspaceId,send=fetch,store={},role=async(email:string)=>((await membership(email)) as any)?.role as string|undefined}:{workspaceId:string;send?:Send;store?:Store;role?:(email:string)=>Promise<string|undefined>}){
+ if(update?.callback_query)return meetingReply(update.callback_query,{workspaceId,send,store,role});
  const message=update?.message;
  if(!message||message.chat?.type!=='private'||typeof message.text!=='string')return;
  const chatId=String(message.chat.id);const [first='',argument='']=message.text.trim().split(/\s+/);
@@ -187,7 +227,7 @@ export async function startTelegram(){
  const origin=new URL(String(process.env.APP_URL)).origin;
  try{
   await telegramApi('setMyCommands',{commands:[{command:'status',description:'Show what is connected'},{command:'stop',description:'Pause alerts'}]});
-  if(origin.startsWith('https://'))await telegramApi('setWebhook',{url:origin+'/api/telegram/webhook',secret_token:webhookSecret(),allowed_updates:['message'],max_connections:5});
+  if(origin.startsWith('https://'))await telegramApi('setWebhook',{url:origin+'/api/telegram/webhook',secret_token:webhookSecret(),allowed_updates:['message','callback_query'],max_connections:5});
   else{await telegramApi('deleteWebhook',{});void poll();}
  }catch(error){console.error('Telegram set-up failed:',(error as TelegramError).description||(error as Error).message);}
  let working=false;
@@ -198,7 +238,7 @@ async function poll(){
  let offset=0;
  for(;;){
   try{
-   const updates=await telegramApi('getUpdates',{offset,timeout:25,allowed_updates:['message']});
+   const updates=await telegramApi('getUpdates',{offset,timeout:25,allowed_updates:['message','callback_query']});
    for(const update of updates){offset=update.update_id+1;const id=await ownerWorkspaceId();if(id)await handleTelegramUpdate(update,{workspaceId:id}).catch(()=>{});}
   }catch{await new Promise(r=>setTimeout(r,5000));}
  }

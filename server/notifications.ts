@@ -274,7 +274,7 @@ function relevant(
     case 'claims':
       // Finance hears about new and settled claims; the claimant about decisions on theirs.
       return (
-        named(row.claimantEmail) ||
+        named(row.claimantEmail, row.submittedBy?.email) ||
         (p.finance && event.action !== 'Expense claim approved' && event.action !== 'Expense claim rejected')
       );
     case 'governanceSettings':

@@ -32,6 +32,7 @@ export function readiness(d:WorkspaceData,report:Entry){const year=Number(report
 function snapshot(d:WorkspaceData,r:Entry){const yr=String(r.year);return {organization:d.organization,report:{id:r.id,title:r.title,year:r.year,version:r.version,narrative:r.narrative,due:r.due,authority:r.authority},approvals:r.approvals,membership:{active:d.members.filter(m=>m.status==='Active').length,joined:d.members.filter(m=>String(m.joined).startsWith(yr)).length},activities:d.activities.filter(x=>String(x.date).startsWith(yr)),transactions:d.transactions.filter(x=>String(x.date).startsWith(yr)),donations:d.donations.filter(x=>String(x.date).startsWith(yr)),assets:d.assets,acceptedResults:d.milestones.filter(m=>m.status==='Accepted'&&m.acceptedAt?.startsWith(yr)).map(m=>({id:m.id,projectId:m.projectId,title:m.title,result:m.result,version:m.version,evidence:m.evidence,fileId:m.fileId,submittedAt:m.submittedAt,acceptedAt:m.acceptedAt})),meetings:d.meetings.filter(m=>m.status==='Finalized'&&String(m.date).startsWith(yr)),noneDeclared:!!r.noneDeclared}}
 const CLAIM_COMMANDS=['claim_submit','claim_withdraw','claim_review'];
 const ownClaim=(r:Entry,a:Actor)=>String(r.claimantEmail||'').toLowerCase()===a.email.toLowerCase();
+const submittedClaim=(r:Entry,a:Actor)=>String(r.submittedBy?.email||'').toLowerCase()===a.email.toLowerCase();
 /**
  * Expense claims: anyone with a login asks to be paid back for something they
  * bought for the organization. Only finance roles decide, never on their own
@@ -48,15 +49,25 @@ function applyClaimCommand(d:WorkspaceData,c:any,a:Actor):{message:string;id?:st
   let receipt:Entry|undefined;
   if(c.fileId){receipt=file(d,c.fileId);requireValue(receipt.scope==='claim'&&String(receipt.owner||'').toLowerCase()===a.email.toLowerCase(),'Attach a receipt you uploaded for this claim.');}
   const noReceipt=text(c.noReceiptReason,500);requireValue(receipt||noReceipt,'Attach the receipt, or say why there is none.');
+  // Claiming for someone else (for example a volunteer who paid): they are the
+  // claimant and are paid back; the person submitting is recorded beside them.
+  const self=a.email.toLowerCase(),selfName=a.name.replace(/ \(via [^)]*\)$/,'');
+  const forEmail=text(c.onBehalfOf,254).toLowerCase();let claimant=selfName,claimantEmail=self,submittedBy:{name:string;email:string}|undefined;
+  if(forEmail&&forEmail!==self){
+   const login=(a.signerDirectory||[]).find(p=>p.email.toLowerCase()===forEmail&&p.role!=='Disabled');
+   const member=d.members.find(m=>String(m.email||'').toLowerCase()===forEmail&&m.status==='Active');
+   requireValue(login||member,'Choose who paid from the workspace users or the member register.');
+   claimant=login?.name||member!.title;claimantEmail=forEmail;submittedBy={name:selfName,email:self};
+  }
   const r:Entry={id:uid(),title:required(c.title,'What it was for',250),date:day,amount,category:text(c.category,100)||'General',note:text(c.note,2000),
    fileId:receipt?.id||null,receipt:receipt?.title||'',noReceiptReason:receipt?'':noReceipt,
-   claimant:a.name.replace(/ \(via [^)]*\)$/,''),claimantEmail:a.email.toLowerCase(),status:'Submitted',submittedAt:now()};
-  d.claims.push(r);event(d,a,'Expense claim submitted',r.title,r.id);
-  return {message:'Claim submitted. The Treasurer will review it.',id:r.id};
+   claimant,claimantEmail,...(submittedBy?{submittedBy}:{}),status:'Submitted',submittedAt:now()};
+  d.claims.push(r);event(d,a,'Expense claim submitted',r.title+(submittedBy?' · for '+claimant:''),r.id);
+  return {message:submittedBy?'Claim submitted for '+claimant+'. The Treasurer will review it, and '+claimant+' is paid back.':'Claim submitted. The Treasurer will review it.',id:r.id};
  }
  const r=find(d.claims,c.id);
  if(c.type==='claim_withdraw'){
-  requireValue(ownClaim(r,a),'Only the person who made this claim can withdraw it.');
+  requireValue(ownClaim(r,a)||submittedClaim(r,a),'Only the claimant, or whoever submitted it for them, can withdraw this claim.');
   requireValue(r.status==='Submitted','Only a claim that is still waiting for review can be withdrawn.');
   r.status='Withdrawn';r.decidedAt=now();r.decisionNote=text(c.reason,1000);
   event(d,a,'Expense claim withdrawn',r.title,r.id);return {message:'Claim withdrawn.'};
@@ -64,6 +75,7 @@ function applyClaimCommand(d:WorkspaceData,c:any,a:Actor):{message:string;id?:st
  requireValue(finance(a),'Only the Treasurer or a full-access role can review expense claims.');
  requireValue(r.status==='Submitted','This claim has already been decided.');
  requireValue(!ownClaim(r,a),'Someone else must review your own claim.');
+ requireValue(!submittedClaim(r,a),'Someone else must review a claim you submitted.');
  if(c.action==='approve'){
   const amount=c.amount===undefined||c.amount===''||c.amount===null?r.amount:positive(c.amount,'Approved amount');
   requireValue(amount>0&&amount<=r.amount,'The approved amount must be more than zero and no more than the amount claimed.');
