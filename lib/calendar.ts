@@ -17,6 +17,19 @@ const monthOf=(i:number)=>Math.floor(i/12)+'-'+String(i%12+1).padStart(2,'0');
 const inRange=(date:unknown,from:string,to:string)=>typeof date==='string'&&date>=from&&date<=to;
 
 export function attendeesOf(m:Entry):{email:string;name:string;required:boolean;response:string;respondedAt?:string;note?:string}[]{return Array.isArray(m.people)?m.people:[];}
+/** Reminder choices for a meeting sent on Telegram. */
+export const MEETING_REMINDERS=[
+ {id:'1w',label:'1 week before',minutes:7*24*60},{id:'1d',label:'1 day before',minutes:24*60},
+ {id:'1h',label:'1 hour before',minutes:60},{id:'15m',label:'15 minutes before',minutes:15},
+] as const;
+export const DEFAULT_REMINDERS=['1d','1h'];
+/** Meeting times are Maldives time (UTC+5, no daylight saving). */
+export const meetingStart=(m:Entry)=>Date.parse(m.date+'T'+(m.time||'00:00')+':00+05:00');
+/** "Fri 18 Sep 2026, 16:00–17:30 Maldives time" */
+export function meetingWhen(m:Entry){
+ const day=new Date(m.date+'T12:00:00Z').toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric',timeZone:'UTC'});
+ return day+(m.time?', '+m.time+(m.endTime?'–'+m.endTime:'')+' Maldives time':'');
+}
 export function meetingRole(m:Entry,email:string){const me=email.toLowerCase();return attendeesOf(m).find(p=>p.email===me);}
 
 /** One meeting as a calendar event, with the person's own reply. */

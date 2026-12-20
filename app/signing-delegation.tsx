@@ -17,9 +17,9 @@ export function SigningDelegation({open,onOpenChange}:{open:boolean;onOpenChange
  </DialogContent></Dialog>;
 }
 function DelegationBody(){
- const {data,user,members,signerDirectory,run,busy,form}=useApp();
+ const {data,user,people:directory,run,busy,form}=useApp();
  const me=String(user.email||'').toLowerCase();const today=todayMaldives();
- const people=[...new Map([...(members||[]),...(signerDirectory||[])].filter((p:{email:string;role:string})=>p.role!=='Disabled'&&p.email.toLowerCase()!==me).map((p:{email:string;name:string})=>[p.email.toLowerCase(),{email:p.email.toLowerCase(),name:p.name||p.email}])).values()].sort((a,b)=>a.name.localeCompare(b.name));
+ const people=(directory||[]).filter(p=>p.email!==me).sort((a,b)=>a.name.localeCompare(b.name));
  const [delegate,setDelegate]=useState('');const [from,setFrom]=useState(today);const [until,setUntil]=useState('');const [forever,setForever]=useState(true);const [reason,setReason]=useState('');const [error,setError]=useState('');
  const given=(data.signingDelegations||[]).filter(x=>x.principalEmail===me),received=(data.signingDelegations||[]).filter(x=>x.delegateEmail===me);
  const others=(data.signingDelegations||[]).filter(x=>x.principalEmail!==me&&x.delegateEmail!==me);

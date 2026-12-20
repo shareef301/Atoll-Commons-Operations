@@ -1,6 +1,6 @@
 import {uid,now,type WorkspaceData,type Entry} from './model.ts';
 import type {Actor} from './domain.ts';
-import {attendeesOf} from './calendar.ts';
+import {attendeesOf,MEETING_REMINDERS} from './calendar.ts';
 
 // Meetings with required and optional attendees, each of whom can reply.
 // Scheduling is for the system owner, compliance secretary and ExCo.
@@ -37,6 +37,13 @@ function details(c:Record<string,unknown>){
  const quorum=Number(c.quorum||0);check(Number.isInteger(quorum)&&quorum>=0,'Quorum must be a whole number.');
  return {date,time,endTime,link,location,type,quorum,agenda:text(c.agenda,20000)};
 }
+/** Whether invitations and reminders also go out on Telegram, and when. */
+function telegram(c:Record<string,unknown>,m?:Entry){
+ const on=c.telegram===undefined?!!m?.telegram:c.telegram===true||c.telegram==='true';
+ const known=MEETING_REMINDERS.map(r=>r.id as string);
+ const reminders=c.reminders===undefined?(Array.isArray(m?.reminders)?m!.reminders:[]):[...new Set((Array.isArray(c.reminders)?c.reminders:[]).map(String).filter(x=>known.includes(x)))];
+ return {telegram:on,reminders:on?reminders:[]};
+}
 function log(d:WorkspaceData,a:Actor,m:Entry,action:string,detail=m.title){const e={id:uid(),at:now(),actor:a.name,action,detail,recordId:m.id};d.audit.unshift(e);(m.history??=[]).push(e);}
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- commands arrive as parsed JSON, checked field by field
@@ -53,7 +60,7 @@ export function applyMeetingCommand(d:WorkspaceData,c:any,a:Actor):{message:stri
  }
  check(canSchedule(a),'Only ExCo, the compliance secretary or the system owner can schedule meetings.');
  if(c.type==='meeting_schedule'){
-  const m:Entry={id:uid(),title:text(c.title,250)||fail('Meeting title is required.'),status:'Scheduled',...details(c),people:people(d,a,c.required,c.optional),owner:a.email.toLowerCase(),organizer:a.name,minutes:'',resolution:'',createdAt:now()};
+  const m:Entry={id:uid(),title:text(c.title,250)||fail('Meeting title is required.'),status:'Scheduled',...details(c),...telegram(c),scheduledAt:now(),people:people(d,a,c.required,c.optional),owner:a.email.toLowerCase(),organizer:a.name,minutes:'',resolution:'',createdAt:now()};
   // Older screens read a plain attendee list.
   m.attendees=attendeesOf(m).map(p=>p.name+(p.required?'':' (optional)')).join('\n');
   d.meetings.push(m);log(d,a,m,'Meeting scheduled',m.title+' · '+m.date+' '+m.time);
@@ -67,7 +74,7 @@ export function applyMeetingCommand(d:WorkspaceData,c:any,a:Actor):{message:stri
  }
  const before=details({...m,meetingType:m!.type});const next=details({...m,meetingType:m!.type,...c});
  const moved=before.date!==next.date||before.time!==next.time;
- Object.assign(m!,{title:text(c.title,250)||m!.title,...next,people:people(d,a,c.required??attendeesOf(m!).filter(p=>p.required).map(p=>p.email),c.optional??attendeesOf(m!).filter(p=>!p.required).map(p=>p.email),attendeesOf(m!))});
+ Object.assign(m!,{title:text(c.title,250)||m!.title,...next,...telegram(c,m),...(moved?{scheduledAt:now(),movedAt:now()}:{}),people:people(d,a,c.required??attendeesOf(m!).filter(p=>p.required).map(p=>p.email),c.optional??attendeesOf(m!).filter(p=>!p.required).map(p=>p.email),attendeesOf(m!))});
  // A new date or time asks everyone to reply again.
  if(moved)for(const p of attendeesOf(m!)){p.response='Pending';delete (p as Attendee).respondedAt;}
  m!.attendees=attendeesOf(m!).map(p=>p.name+(p.required?'':' (optional)')).join('\n');

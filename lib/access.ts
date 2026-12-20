@@ -10,8 +10,10 @@ export const projectAccess=(s:AccessSession,id:string)=>fullAccess(s)||JSON.pars
 export function canCollection(s:AccessSession,c:string,write=false){if(['General member','Disabled'].includes(s.access.role))return false;if(fullAccess(s))return true;if(['Project lead','Project participant','Project sponsor','Continuity deputy'].includes(s.access.role))return ['projects','milestones','activities','cases','files'].includes(c);if(s.access.role==='Treasurer')return ['transactions','donations','assets','reports','files'].includes(c);if(['Auditor','Approver','Observer'].includes(s.access.role))return !write&&['projects','milestones','activities','reports','files','obligations'].includes(c);return false}
 const resolutionActor=(s:AccessSession)=>({name:s.access.name,role:s.access.role,email:s.user.email});
 export function fileAccess(s:AccessSession,f:any,write=false){if(s.access.role==='Disabled')return false;
- // An expense claim receipt: anyone may add one; the claimant and finance may read it.
- if(f.scope==='claim'){if(write)return !f.projectId;if(String(f.owner||'').toLowerCase()===s.user.email.toLowerCase()||fullAccess(s)||s.access.role==='Treasurer')return true;}
+ // An expense claim receipt: anyone may add one; whoever attached it, the claimant and finance may read it.
+ if(f.scope==='claim'){if(write)return !f.projectId;const me=s.user.email.toLowerCase();if(String(f.owner||'').toLowerCase()===me||fullAccess(s)||s.access.role==='Treasurer')return true;
+  // A receipt someone else attached to a claim made on your behalf.
+  if(s.access.role!=='Disabled'&&(s.data.claims||[]).some(c=>c.fileId===f.id&&String(c.claimantEmail||'').toLowerCase()===me))return true;}
  // Signature images are never downloadable; resolution PDFs follow the resolution's own audience.
  if(f.scope==='signature'||String(f.scope||'').startsWith('resolution:'))return !write&&resolutionFileAccess(s.data,resolutionActor(s),f);
  if(s.access.role==='General member')return false;const p=governanceAccess(s);if(f.scope==='dues')return write?p.duesWrite:p.dues;if(f.scope==='exco')return p.governance;if(p.exco&&['governance','compliance','organization'].includes(f.scope)&&!f.projectId)return true;if(fullAccess(s))return true;if(f.projectId)return projectAccess(s,f.projectId)&&(!write||['Project lead','Project participant','Project sponsor','Continuity deputy'].includes(s.access.role));if(s.access.role==='Treasurer'&&f.scope==='finance')return true;const scope=JSON.parse(s.access.projects);if(f.scope?.startsWith('report:')&&scope.includes(f.scope.slice(7)))return !write||s.access.role==='Approver';if(!write&&['Approver','Auditor','Observer'].includes(s.access.role))return s.data.reports.some(r=>scope.includes(r.id)&&(r.exportId===f.id||r.approvals?.some((a:any)=>a.fileId===f.id)||r.versions?.some((v:any)=>v.exportId===f.id||v.snapshot.approvals?.some((a:any)=>a.fileId===f.id)||v.snapshot.acceptedResults?.some((m:any)=>m.fileId===f.id)||v.snapshot.transactions?.some((t:any)=>t.fileId===f.id))));return false}
@@ -65,7 +67,7 @@ export function projectWorkspace(s:AccessSession){let d=structuredClone(normaliz
  const signerDirectory=resolutionManager?s.members.filter((m:any)=>m.role!=='Disabled').map((m:any)=>({email:m.email,name:m.name,role:m.role})):[];
  // Expense claims: finance sees every claim; everyone else only their own.
  const financeView=fullAccess(s)||s.access.role==='Treasurer',me=s.user.email.toLowerCase();
- d.claims=s.access.role==='Disabled'?[]:(s.data.claims||[]).filter(c=>financeView||String(c.claimantEmail||'').toLowerCase()===me).map(c=>{
+ d.claims=s.access.role==='Disabled'?[]:(s.data.claims||[]).filter(c=>financeView||String(c.claimantEmail||'').toLowerCase()===me||String(c.submittedBy?.email||'').toLowerCase()===me).map(c=>{
   const t=c.transactionId?s.data.transactions.find(x=>x.id===c.transactionId):undefined;
   return t?{...c,reimbursement:t.reimbursement,reimbursedAt:t.reimbursedAt||null,reimbursementRef:t.reimbursementRef||'',reimbursementNote:t.reimbursementNote||''}:{...c};
  });
@@ -73,5 +75,7 @@ export function projectWorkspace(s:AccessSession){let d=structuredClone(normaliz
  d.files=[...d.files.filter(f=>f.scope!=='claim'),...claimFiles];
  delete (d as any).operations;
  delete (d as WorkspaceData & {mailRevision?:unknown}).mailRevision;
- return {data:d,revision:s.revision,user:{name:s.user.displayName,email:s.user.email,role:s.access.role,governance:!!s.access.governance},members:fullAccess(s)?s.members:[],signerDirectory,permissions:{full:fullAccess(s),finance:fullAccess(s)||s.access.role==='Treasurer',...p,resolutions:resolutionManager,mailConfigured:false}};
+ return {data:d,revision:s.revision,user:{name:s.user.displayName,email:s.user.email,role:s.access.role,governance:!!s.access.governance},members:fullAccess(s)?s.members:[],signerDirectory,
+  // Colleagues with a login, by name and email only: for choosing who signs for you or who paid an expense.
+  people:s.access.role==='Disabled'?[]:s.members.filter((m:any)=>m.role!=='Disabled').map((m:any)=>({email:String(m.email).toLowerCase(),name:m.name||m.email})),permissions:{full:fullAccess(s),finance:fullAccess(s)||s.access.role==='Treasurer',...p,resolutions:resolutionManager,mailConfigured:false}};
 }

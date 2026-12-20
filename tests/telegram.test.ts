@@ -121,3 +121,62 @@ test('/stop pauses every link for the chat and the webhook secret is checked',as
  await handleTelegramUpdate(start(100,'/status'),{workspaceId:'w',send:tg.send,store:st});assert.match(tg.calls.at(-1).body.text,/person0@example.test: paused/);
  assert.equal(webhookSecretValid(webhookSecret()),true);assert.equal(webhookSecretValid('wrong'),false);assert.equal(webhookSecretValid(null),false);
 });
+
+test('meetings sent on Telegram: invitation until the reply, the latest reminder, moves and cancellations',async()=>{
+ const {applyCommand}=await import('../lib/domain.ts');
+ const d=fixture();d.resolutions=[];d.decisions=[];d.communications=[];
+ const organiser={name:'Person 3',email:email(3),role:'System owner',governance:true,projects:[]};
+ const set=new Date('2027-03-01T10:00:00Z');
+ const real=Date.now;Date.now=()=>set.getTime();
+ let id='';
+ try{id=applyCommand(d,{type:'meeting_schedule',title:'ExCo monthly meeting',meetingType:'Executive committee',date:'2027-03-10',time:'16:00',endTime:'17:00',location:'Office',link:'https://meet.example.test/abc',required:[email(0),email(3)],optional:[email(1)],telegram:true,reminders:['1d','1h']},organiser).id!;}finally{Date.now=real;}
+ const m=d.meetings.find(x=>x.id===id)!;m.scheduledAt=set.toISOString();
+ const at=(iso:string)=>new Date(iso);
+ const of=(who:number,when:string)=>pendingAlerts(d,email(who),at(when)).filter(a=>a.category==='meetings');
+ assert.deepEqual(of(0,'2027-03-01T11:00:00Z').map(a=>a.heading),['Meeting invitation']);
+ assert.equal(of(0,'2027-03-01T11:00:00Z')[0].rsvp,id);
+ assert.equal(of(3,'2027-03-01T11:00:00Z').length,0,'the organiser is not invited to their own meeting');
+ // 16:00 Maldives time is 11:00 UTC. A day before, then an hour before: only the latest reminder is pending.
+ assert.deepEqual(of(1,'2027-03-09T11:30:00Z').map(a=>a.key),['meet:'+id+':2027-03-10T16:00','meetrem:'+id+':2027-03-10T16:00:1d']);
+ const hour=of(1,'2027-03-10T10:20:00Z').find(a=>a.key.startsWith('meetrem'))!;
+ assert.equal(hour.key,'meetrem:'+id+':2027-03-10T16:00:1h');assert.match(hour.heading,/starts in 40 minutes/);assert.equal(hour.join,'https://meet.example.test/abc');
+ assert.equal(of(1,'2027-03-10T11:00:00Z').length,0,'nothing once the meeting has started');
+ // Declining stops reminders; accepting stops the invitation.
+ applyCommand(d,{type:'meeting_rsvp',id,response:'Declined'},{name:'Person 1',email:email(1),role:'ExCo member',governance:false,projects:[]});
+ assert.equal(of(1,'2027-03-09T11:30:00Z').length,0);
+ // Nothing at all when the organiser did not choose Telegram.
+ m.telegram=false;assert.equal(of(0,'2027-03-09T11:30:00Z').length,0);m.telegram=true;
+ // A reminder whose time had already passed when the meeting was set is skipped.
+ m.scheduledAt='2027-03-09T12:00:00Z';assert.deepEqual(of(0,'2027-03-09T12:30:00Z').map(a=>a.heading),['Meeting invitation']);
+ // Cancelling tells those who had not declined.
+ m.status='Cancelled';m.cancelledAt='2027-03-05T09:00:00Z';
+ assert.deepEqual(of(0,'2027-03-05T10:00:00Z').map(a=>a.heading),['Meeting cancelled']);
+ assert.equal(of(1,'2027-03-05T10:00:00Z').length,0);
+ // The message carries Yes/Maybe/No buttons, the join link and the app link.
+ m.status='Scheduled';m.scheduledAt=set.toISOString();
+ const message=alertMessage(of(0,'2027-03-09T11:30:00Z')[1],'https://ops.example.test');
+ assert.deepEqual(message.reply_markup?.inline_keyboard.map(r=>r.map(b=>b.text)),[['Yes','Maybe','No'],['Join online meeting'],['Open in Atoll Commons']]);
+ assert.equal(message.reply_markup?.inline_keyboard[0][0].callback_data,'rsvp:'+id+':A');
+ assert.equal(message.reply_markup?.inline_keyboard[2][0].url,'https://ops.example.test/open?kind=calendar&id='+id);
+});
+
+test('a reply button saves the invited person\'s own reply and nobody else\'s',async()=>{
+ const {applyCommand}=await import('../lib/domain.ts');
+ const d=fixture();
+ const id=applyCommand(d,{type:'meeting_schedule',title:'Committee meeting',meetingType:'Committee meeting',date:'2099-03-10',time:'16:00',location:'Office',required:[email(0)],telegram:true,reminders:[]},{name:'Person 3',email:email(3),role:'System owner',governance:true,projects:[]}).id!;
+ d.telegramLinks=[{id:'t0',title:'Telegram',status:'Active',email:email(0),chatId:'100',sent:[]},{id:'t2',title:'Telegram',status:'Active',email:email(2),chatId:'102',sent:[]}];
+ const st=store(d);const tg=telegram();
+ const press=(chat:number,data:string)=>handleTelegramUpdate({update_id:2,callback_query:{id:'q'+chat,from:{id:chat},data,message:{message_id:9,chat:{id:chat,type:'private'},reply_markup:{inline_keyboard:[[{text:'Yes',callback_data:'rsvp:'+id+':A'}],[{text:'Open in Atoll Commons',url:'https://ops.example.test/open'}]]}}}},{workspaceId:'w',send:tg.send,store:st,role:async(e:string)=>roles.get(e)});
+ await press(102,'rsvp:'+id+':A');
+ assert.match(tg.calls.at(-1).body.text,/not linked to anyone invited/);
+ assert.equal(st.state().meetings.find(m=>m.id===id)!.people[0].response,'Pending');
+ await press(100,'rsvp:'+id+':T');
+ const person=st.state().meetings.find(m=>m.id===id)!.people[0];
+ assert.equal(person.response,'Tentative');assert.equal(person.note,'Replied in Telegram');
+ const edit=tg.calls.find(c=>c.method==='editMessageReplyMarkup');
+ assert.deepEqual(edit.body.reply_markup.inline_keyboard[0].map((b:any)=>b.text),['Yes','✓ Maybe','No']);
+ assert.equal(edit.body.reply_markup.inline_keyboard[1][0].text,'Open in Atoll Commons');
+ assert.match(tg.calls.at(-1).body.text,/Reply saved: Maybe/);
+ assert.equal(st.state().audit[0].action,'Meeting reply');
+ await press(100,'rsvp:'+id+':X');assert.match(tg.calls.at(-1).body.text,/no longer works/);
+});

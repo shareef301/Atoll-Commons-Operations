@@ -1,10 +1,10 @@
 'use client';
 import {useState} from 'react';
-import {ChevronLeft,ChevronRight,Plus,CalendarPlus,Copy,Check,MapPin,Video,Users,Clock3,Download,X} from 'lucide-react';
+import {ChevronLeft,ChevronRight,Plus,CalendarPlus,Copy,Check,MapPin,Video,Users,Clock3,Download,X,Send} from 'lucide-react';
 import {Sheet,SheetContent,SheetHeader,SheetTitle,SheetDescription} from '@/components/ui/sheet';
 import {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription} from '@/components/ui/dialog';
 import {useApp,Button,PageTitle,Status,Notice,EmptyState,f} from '../ui';
-import {calendarEvents,meetingEvent,toIcs,googleLink,attendeesOf,meetingRole,CALENDAR_KINDS,type CalendarEvent,type CalendarKind} from '@/lib/calendar';
+import {calendarEvents,meetingEvent,toIcs,googleLink,attendeesOf,meetingRole,CALENDAR_KINDS,MEETING_REMINDERS,DEFAULT_REMINDERS,type CalendarEvent,type CalendarKind} from '@/lib/calendar';
 import {todayMaldives} from '@/lib/governance';
 import {formatDate,type Entry} from '@/lib/model';
 
@@ -17,7 +17,7 @@ function download(name:string,body:string){const a=document.createElement('a');a
 
 /** One calendar: meetings, tasks, project and compliance deadlines, reports and dues. */
 export function CalendarPage(){
- const {data,user,permissions,route,go,form,run,members,signerDirectory}=useApp();
+ const {data,user,permissions,route,go,form,run,members,signerDirectory,telegram}=useApp();
  const today=todayMaldives();const params=new URLSearchParams(route.split('?')[1]||'');
  const [first,setFirst]=useState(monthStart(data.mode==='sample'?'2026-09-01':today));const [chosen,setChosen]=useState('');
  const [hidden,setHidden]=useState<CalendarKind[]>([]);const [subscribe,setSubscribe]=useState(false);
@@ -30,14 +30,15 @@ export function CalendarPage(){
  const byDay=new Map<string,CalendarEvent[]>();for(const e of events){const list=byDay.get(e.date)||[];list.push(e);byDay.set(e.date,list);}
  const month=first.slice(0,7);
  const agenda=(chosen?events.filter(e=>e.date===chosen):events.filter(e=>e.date.startsWith(month)&&e.date>=(month===today.slice(0,7)?today:month+'-01')));
- const meeting=data.meetings.find(m=>m.id===params.get('meeting'));
+ const meeting=data.meetings.find(m=>m.id===(params.get('meeting')||params.get('id')));
  // Directory of people who can be invited: workspace logins and members with an email.
  const people=(()=>{const map=new Map<string,string>();for(const p of [...(members||[]),...(signerDirectory||[])] as {email:string;name:string;role:string}[])if(p.role!=='Disabled')map.set(p.email.toLowerCase(),p.name||p.email);for(const m of data.members)if(m.email&&m.status==='Active'&&!map.has(String(m.email).toLowerCase()))map.set(String(m.email).toLowerCase(),m.title);return [...map].map(([value,name])=>({value,label:name+' · '+value})).sort((a,b)=>a.label.localeCompare(b.label));})();
  const schedule=(m?:Entry)=>form({title:m?'Edit meeting':'Schedule a meeting',description:m?'Changing the date or time asks everyone to reply again.':'Invite required and optional attendees. They see it in their calendar and can reply.',
-  initial:m?{...m,meetingType:m.type,required:attendeesOf(m).filter(p=>p.required).map(p=>p.email),optional:attendeesOf(m).filter(p=>!p.required).map(p=>p.email)}:{meetingType:'Executive committee',date:chosen||today,time:'16:00',endTime:'17:00',required:[email]},
+  initial:m?{...m,meetingType:m.type,required:attendeesOf(m).filter(p=>p.required).map(p=>p.email),optional:attendeesOf(m).filter(p=>!p.required).map(p=>p.email)}:{meetingType:'Executive committee',date:chosen||today,time:'16:00',endTime:'17:00',required:[email],telegram:!!telegram,reminders:telegram?DEFAULT_REMINDERS:[]},
   fields:[f('title','Meeting title'),f('meetingType','Meeting type','select',{options:MEETING_TYPES}),f('date','Date','date'),f('time','Starts','time'),f('endTime','Ends','time',{required:false}),f('quorum','Quorum (people)','number',{required:false}),
    f('location','Place','text',{required:false,placeholder:'For example Atoll Commons office, Hulhumalé'}),f('link','Online meeting link','url',{required:false,placeholder:'https://meet.google.com/…'}),
-   f('required','Required attendees','multi',{options:people}),f('optional','Optional attendees','multi',{required:false,options:people}),f('agenda','Agenda','textarea',{required:false})],
+   f('required','Required attendees','multi',{options:people}),f('optional','Optional attendees','multi',{required:false,options:people}),f('agenda','Agenda','textarea',{required:false}),
+   ...(telegram||m?.telegram?[f('telegram','Telegram','checkbox',{required:false,help:'Send the invitation and reminders on Telegram to attendees who connected it'}),f('reminders','Telegram reminders','multi',{required:false,options:MEETING_REMINDERS.map(r=>({value:r.id,label:r.label}))})]:[])],
   submit:m?'Save changes':'Schedule meeting',onSubmit:v=>run({type:m?'meeting_update':'meeting_schedule',...(m?{id:m.id}:{}),...v}).then(r=>{if(!m&&r?.id)go('calendar?meeting='+r.id)})});
  const open=(e:CalendarEvent)=>e.kind==='meeting'?go('calendar?meeting='+e.recordId):go(e.link);
  return <>
@@ -81,6 +82,7 @@ function MeetingSheet({meeting:m,onClose,onEdit}:{meeting:Entry;onClose:()=>void
     <div><Clock3 size={17}/><span><b>{formatDate(m.date,true)}</b><small>{timeLabel({time:m.time,endTime:m.endTime})} · Maldives time</small></span></div>
     {m.location&&<div><MapPin size={17}/><span><b>{m.location}</b></span></div>}
     {m.link&&<div><Video size={17}/><span><a className="text-link" href={m.link} target="_blank" rel="noreferrer">Join online meeting</a></span></div>}
+    {m.telegram&&<div><Send size={17}/><span><b>Sent on Telegram</b><small>{(m.reminders||[]).length?'Reminders '+MEETING_REMINDERS.filter(r=>m.reminders.includes(r.id)).map(r=>r.label.replace(' before','')).join(', ')+' before':'Invitation only, no reminders'} · to attendees who connected Telegram</small></span></div>}
     <div><Users size={17}/><span><b>{people.length} invited</b><small>{counts.filter(([,n])=>n).map(([r,n])=>n+' '+r.toLowerCase()).join(' · ')}</small></span></div>
    </div>
    {me&&m.status==='Scheduled'&&<section className="panel rsvp"><b>Going? <small>{me.required?'Your attendance is required.':'You are an optional attendee.'}</small></b><div className="button-row">{(['Accepted','Tentative','Declined'] as const).map(r=><Button key={r} small primary={me.response===r} onClick={()=>r==='Declined'?form({title:'Decline · '+m.title,fields:[f('note','Note to the organiser','textarea',{required:false})],submit:'Decline',onSubmit:v=>run({type:'meeting_rsvp',id:m.id,response:r,...v})}):run({type:'meeting_rsvp',id:m.id,response:r})}>{me.response===r&&<Check size={14}/>}{r==='Accepted'?'Yes':r==='Tentative'?'Maybe':'No'}</Button>)}</div></section>}
