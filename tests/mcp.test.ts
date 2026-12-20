@@ -137,3 +137,13 @@ test('owner administration and the action guide are available through the connec
  const guide=(await call(lead,'describe_action',{type:'create'})).structuredContent;assert.match(guide.fields,/milestones \{title, projectId/);
  const users=(await call(owner,'list_users',{})).structuredContent.users;assert.ok(Array.isArray(users));
 });
+
+test('log_expense records who paid through the same finance rules',async()=>{
+ const d=workspace();const owner=ctx(session(d,'owner@example.test','System owner'),['ops.read','ops.write']);
+ const r=await call(owner,'log_expense',{title:'Venue hire',date:'2026-12-01',amount:1200,category:'Events',paidBy:'Aisha Ali'});
+ assert.equal(r.isError,undefined);const t=d.transactions.find(x=>x.id===r.structuredContent.id)!;
+ assert.deepEqual([t.type,t.paidBy,t.reimbursement],['Expense','Aisha Ali','To reimburse']);
+ const lead=await call(ctx(session(d,'lead@example.test','Project lead',['ac-01']),['ops.read','ops.write']),'log_expense',{title:'x',date:'2026-12-01',amount:1,category:'x',paidBy:'x'});
+ assert.equal(lead.isError,true);
+ const guide=(await call(owner,'describe_action',{type:'reimbursement'})).structuredContent;assert.match(guide.fields,/action: paid \{date, reference/);
+});

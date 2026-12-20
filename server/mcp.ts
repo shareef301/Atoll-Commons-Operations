@@ -57,7 +57,7 @@ const str=(v:unknown,label:string,max=4000)=>{if(typeof v!=='string'||!v.trim()|
 // Field guide for workspace_action, mirroring the app's own forms. The server
 // rules return a precise message for anything missing or not allowed.
 const ACTION_GUIDE:Record<string,string>={
- create:'{collection, values}. collection and its values: projects {title, category, description, start, due (YYYY-MM-DD), budget, owner, sponsor, backup (emails)}; milestones {title, projectId, owner, reviewer, due, reviewDue, criteria}; activities {title, date, projectId, location, participants, description, output}; meetings {title, type, date, time, location, quorum, attendees, agenda}; members {title (full name), joined, applicationDate, email, phone, type}; committee {title (office), memberId, date, end, eventType}; transactions {title, date, type, amount, category, projectId}; donations {title, donor, date, amount, restriction}; assets {title, category, date, value, custodian, location}; obligations {title, authority, due, owner, description, checklist}; reports {title, authority, year, due}.',
+ create:'{collection, values}. collection and its values: projects {title, category, description, start, due (YYYY-MM-DD), budget, owner, sponsor, backup (emails)}; milestones {title, projectId, owner, reviewer, due, reviewDue, criteria}; activities {title, date, projectId, location, participants, description, output}; meetings {title, type, date, time, location, quorum, attendees, agenda}; members {title (full name), joined, applicationDate, email, phone, type}; committee {title (office), memberId, date, end, eventType}; transactions {title, date, type (Income|Expense), amount, category, projectId, fileId; for an Expense also paidBy ("Organization funds" or the name of the person who paid), payerEmail, reimbursement (To be reimbursed|Not reimbursable|Already reimbursed)}; donations {title, donor, date, amount, restriction}; assets {title, category, date, value, custodian, location}; obligations {title, authority, due, owner, description, checklist}; reports {title, authority, year, due}.',
  project:'{id, action, ...}. action: approve {approvalRef}, start, pause {reason, reviewDate}, backup {backup email}, plus due/reason for date changes.',
  milestone:'{id, action, ...}. action: commit; submit {result, fileId}; accept {checks}; return {reason}; block {reason, owner, due}; resolve {reason}; reopen {reason}.',
  checklist:'{id (obligation), index, done (true/false)}.',
@@ -72,6 +72,7 @@ const ACTION_GUIDE:Record<string,string>={
  member_details:'{id (member), values {title, email, phone, address, occupation, reviewNotes, reason}}.',
  meeting:'{id, present, minutes, resolution, election, confirm}: finalizes a meeting.',
  reconcile:'{id (transaction), fileId}.',
+ reimbursement:'{id (expense transaction), action}. action: paid {date, reference (how it was paid), fileId}; not_reimbursable {reason}; reopen {reason}. Only for expenses a person paid.',
  report:'{id, action}. action: save {narrative, noneDeclared}, validate, approve {gate}, lock, revise {reason}.',
  organization:'{values {name, dhivehi, registration, registeredAt, mira, address}}.',
  rule:'{id, days, threshold, effective, reason}.',
@@ -94,7 +95,7 @@ const ACTION_GUIDE:Record<string,string>={
  committee_group_archive:'{id}.',
  letterhead_archive:'{id}.',
 };
-const WORKSPACE_ACTIONS=['create','project','milestone','record_status','checklist','attach_evidence','response','case','resolve_case','meeting','member_details','reconcile','report','submission','deadline_decision','complete_internal','organization','rule','decision_save','decision_open','decision_respond','decision_close','decision_finalize','communication_save','communication_review','communication_request_review','communication_publish','governance_policy','dues_account','dues_account_correct','dues_payment','dues_reverse','dues_note','committee_group_save','committee_group_archive','letterhead_archive','resolution_supersede'] as const;
+const WORKSPACE_ACTIONS=['create','project','milestone','record_status','checklist','attach_evidence','response','case','resolve_case','meeting','member_details','reconcile','report','submission','deadline_decision','complete_internal','organization','rule','decision_save','decision_open','decision_respond','decision_close','decision_finalize','communication_save','communication_review','communication_request_review','communication_publish','governance_policy','dues_account','dues_account_correct','dues_payment','dues_reverse','dues_note','committee_group_save','committee_group_archive','letterhead_archive','resolution_supersede','reimbursement'] as const;
 const collectionEnum={type:'string',enum:[...COLLECTIONS],description:'Record type'};
 const readOnly={readOnlyHint:true,destructiveHint:false,openWorldHint:false};
 
@@ -225,6 +226,13 @@ const tools:Tool[]=[
   inputSchema:{type:'object',properties:{mode:{type:'string',enum:['live','sample'],description:'live = organization records'},confirm:{type:'boolean',description:'Must be true'}},required:['mode','confirm'],additionalProperties:false},
   annotations:{readOnlyHint:false,destructiveHint:true,idempotentHint:true,openWorldHint:false},available:view=>view.user.role==='System owner',
   run:async(args,_view,ctx,session)=>{if(args.confirm!==true)throw new ToolError('Ask the user to confirm switching the whole workspace, then call again with confirm true.');return ctx.admin(session,'mode',{mode:args.mode});}},
+ {name:'log_expense',title:'Log an expense',write:true,
+  description:'Records an expense: what it was for, the amount in MVR, who paid (the organization, or a named person out of their own pocket) and, if a person paid, whether the organization owes them a reimbursement. Treasurer and full-access roles only. To pay someone back later use workspace_action {type:"reimbursement", action:"paid"}.',
+  inputSchema:{type:'object',properties:{title:{type:'string',description:'What it was for'},date:{type:'string',description:'YYYY-MM-DD'},amount:{type:'number',minimum:0},category:{type:'string'},
+   paidBy:{type:'string',description:'"Organization funds", or the full name of the person who paid'},payerEmail:{type:'string'},
+   reimbursement:{type:'string',enum:['To be reimbursed','Not reimbursable','Already reimbursed'],description:'Only when a person paid. Defaults to To be reimbursed.'},projectId:{type:'string'}},required:['title','date','amount','category','paidBy'],additionalProperties:false},
+  annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:false,openWorldHint:false},available:view=>!!view.permissions.finance,
+  run:async(args,_view,ctx,session)=>{const result=await ctx.runCommand(session,{type:'create',collection:'transactions',values:{...args,type:'Expense'}});return {id:result.id,message:result.message,review:ctx.origin+'/#finance'};}},
  {name:'create_project_proposal',title:'Create a project proposal',write:true,
   description:'Saves a PROPOSED project. It does not approve or start the project. A qualifying budget creates a pre-start compliance obligation.',
   inputSchema:{type:'object',properties:{title:{type:'string'},category:{type:'string'},description:{type:'string'},start:{type:'string',description:'YYYY-MM-DD'},due:{type:'string',description:'YYYY-MM-DD'},budget:{type:'number',minimum:0},owner:{type:'string',description:'Lead email'},sponsor:{type:'string',description:'Sponsor email'},backup:{type:'string',description:'Deputy email'}},required:['title','description','start','due','budget','owner','sponsor','backup'],additionalProperties:false},

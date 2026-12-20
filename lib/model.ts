@@ -1,3 +1,6 @@
+/** An expense paid from the organization's own money rather than by a person. */
+export const ORG_FUNDS='Organization funds';
+export const REIMBURSEMENT_CHOICES=['To be reimbursed','Not reimbursable','Already reimbursed'] as const;
 export type Entry = {id:string;title:string;status:string;[key:string]:any};
 export type History = {id:string;at:string;actor:string;action:string;detail:string;recordId?:string;privacy?:'dues'|'exco';
  /** 'Attention requested' only: who was asked, by whom, and where the link opens. */
