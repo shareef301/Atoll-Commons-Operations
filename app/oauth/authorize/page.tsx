@@ -30,7 +30,7 @@ export default async function Authorize({searchParams}:{searchParams:Promise<Rec
    </ul>
    <form method="post" action="/oauth/authorize/decision" className="signin-email">
     {Object.entries(Object.fromEntries(new URLSearchParams(canonicalAuthorizeQuery(params)))).map(([k,v])=><input key={k} type="hidden" name={k} value={v}/>)}
-    {write&&<label className="checkbox-field consent"><input type="checkbox" name="write" defaultChecked/> Also allow it to create drafts and proposals that you are allowed to create (for example a draft board resolution). You review and send them in the app.</label>}
+    {write&&<label className="checkbox-field consent"><input type="checkbox" name="write" defaultChecked/> Also allow it to act for you: anything your role allows in the app, such as drafting, sending, voiding or signing a resolution with your saved signature, responding to decisions and updating records. Everything it does is recorded as done by you via this app. Leave unticked for read-only access.</label>}
     <button className="button primary" type="submit" name="decision" value="allow">Allow access</button>
     <button className="button secondary" type="submit" name="decision" value="deny">Cancel</button>
    </form>

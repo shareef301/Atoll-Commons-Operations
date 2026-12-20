@@ -89,7 +89,7 @@ function ResolutionSheet({record:r,onEdit,onClose}:{record?:Entry;onEdit:(r:Entr
   <h2 className="spaced">Signatories{r.sequential?' · in order':''}</h2>
   <div className="signer-list">{r.signers.map((s:any)=><div className="signer-item" key={s.id}>
    <span className={'signer-dot '+String(s.status).toLowerCase()}>{initials(s.name)}</span>
-   <div><b>{r.sequential?s.order+'. ':''}{s.name}</b><small>{s.office} · {s.email}</small><SignerTag s={s}/>{s.signedAt&&<small>Signed {formatTime(s.signedAt)} · {s.method==='drawn'?'drawn':'typed'} signature{s.channel==='email link'?' · via email link':''}</small>}{s.declineReason&&<small>Declined: {s.declineReason}</small>}</div>
+   <div><b>{r.sequential?s.order+'. ':''}{s.name}</b><small>{s.office} · {s.email}</small><SignerTag s={s}/>{s.signedAt&&<small>Signed {formatTime(s.signedAt)} · {s.method==='drawn'?'drawn':'typed'} signature{s.channel==='email link'?' · via email link':s.channel==='connected app'?' · via connected app':''}</small>}{s.declineReason&&<small>Declined: {s.declineReason}</small>}</div>
    <div className="signer-item-actions"><Status value={s.status}/>{manager&&r.status==='Out for signature'&&due.includes(s)&&<button className="text-link" onClick={()=>request('/api/resolutions/'+r.id,{action:'resend',signerId:s.id})}><RotateCw size={13}/> {s.kind==='external'?'Resend link':'Remind'}</button>}{manager&&r.status==='Out for signature'&&s.status==='Pending'&&<button className="text-link" onClick={()=>setReplacing(s)}><Repeat size={13}/> Change</button>}</div>
   </div>)}</div>
   {r.replacedSigners?.length>0&&<p className="metadata replaced-signers">Replaced before signing: {r.replacedSigners.map((x:any)=>x.name+' ('+x.office+')').join(', ')}. See the audit trail for reasons.</p>}

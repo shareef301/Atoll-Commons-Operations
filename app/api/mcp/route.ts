@@ -4,6 +4,7 @@ import {boundedRequest} from '@/server/http';
 import {runWorkspaceCommand} from '@/server/commands';
 import {verifyAccessToken,mcpEnabled,allowedMcpOrigin,issuer} from '@/server/oauth';
 import {handleMcp} from '@/server/mcp';
+import {sendResolution,signResolution,declineSigning,resendRequest,replaceSigner} from '@/server/resolutions';
 export const dynamic='force-dynamic';
 
 const noStore={'Cache-Control':'no-store'};
@@ -29,6 +30,16 @@ export async function POST(request:Request){
    // A fresh, fully access-checked session for every request; never the owner bootstrap.
    loadSession:()=>sessionForUser(user,{bootstrapOwner:false}),
    runCommand:(s,command)=>{if(!grant.scopes.includes('ops.write'))throw new AppError('This connection is read-only.',403);return runWorkspaceCommand(s as Session,command,'mcp-'+randomUUID(),grant.clientName);},
+   // Resolution steps act as the signed-in person; their audit entries name the connected app.
+   resolutionAction:(session,action,id,args)=>{
+    if(!grant.scopes.includes('ops.write'))throw new AppError('This connection is read-only.',403);
+    const s={...(session as Session),user:{...session.user,displayName:session.user.displayName+' (via '+grant.clientName+')'}} as Session;const op='mcp-'+randomUUID();
+    if(action==='send')return sendResolution(s,id,op);
+    if(action==='sign')return signResolution(s,id,args,{ip:'not applicable (connected app)',userAgent:grant.clientName+' connector',channel:'connected app'},op);
+    if(action==='decline')return declineSigning(s,id,args.reason,op);
+    if(action==='resend')return resendRequest(s,id,args.signerId,op);
+    return replaceSigner(s,id,args,op);
+   },
   });
   if(result===null)return new Response(null,{status:202,headers:noStore});
   return Response.json(result,{headers:noStore});
