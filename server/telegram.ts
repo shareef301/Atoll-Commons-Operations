@@ -30,17 +30,32 @@ const hash=(code:string)=>createHash('sha256').update(code).digest('hex');
 type Send=typeof fetch;
 export type TelegramError=Error&{status?:number;description?:string};
 /** Calls the Bot API. Errors never include the URL, which contains the token. */
-export async function telegramApi(method:string,body:object,send:Send=fetch){
- const response=await send('https://api.telegram.org/bot'+token()+'/'+method,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(30000)});
+export async function telegramApi(method:string,body:object,send:Send=fetch,timeout=30000){
+ let response:Response;
+ try{response=await send('https://api.telegram.org/bot'+token()+'/'+method,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(timeout)});}
+ catch{throw Object.assign(new Error('Telegram '+method+' could not be reached.'),{status:0,description:'No response from api.telegram.org'});}
  const json:any=await response.json().catch(()=>({}));
  if(!response.ok||!json.ok)throw Object.assign(new Error('Telegram '+method+' was not accepted.'),{status:response.status,description:String(json.description||'').slice(0,200)});
  return json.result;
 }
+/** What a person should be told when a Telegram call fails. App messages pass through unchanged. */
+export function telegramProblem(error:unknown){
+ const e=error as TelegramError;
+ if(typeof e?.status!=='number')return e?.message||'That did not work. Try again.';
+ if(e.status===0)return 'Telegram did not respond. Try again in a minute.';
+ if(e.status===401||e.status===404)return 'Telegram rejected the bot token. The system owner needs to set a valid TELEGRAM_BOT_TOKEN from @BotFather on the server, then redeploy.';
+ return 'Telegram refused the request'+(e.description?': '+e.description:'.');
+}
+/** For the system owner: can the server reach the bot with its token? */
+export async function botStatus(send:Send=fetch):Promise<{ok:true;username:string}|{ok:false;problem:string}>{
+ try{const me=await telegramApi('getMe',{},send,8000);cachedBot=String(me.username||cachedBot);return {ok:true,username:String(me.username||'')};}
+ catch(error){return {ok:false,problem:telegramProblem(error)};}
+}
 let cachedBot='';
 export async function botUsername(send:Send=fetch){
- const configured=String(process.env.TELEGRAM_BOT_USERNAME||'').replace(/^@/,'');
+ const configured=String(process.env.TELEGRAM_BOT_USERNAME||'').trim().replace(/^@/,'').replace(/^https?:\/\/t\.me\//,'');
  if(/^[A-Za-z0-9_]{5,32}$/.test(configured))return configured;
- cachedBot||=String((await telegramApi('getMe',{},send)).username||'');
+ cachedBot||=String((await telegramApi('getMe',{},send,10000)).username||'');
  return cachedBot;
 }
 
