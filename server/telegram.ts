@@ -1,0 +1,199 @@
+import {createHash,createHmac,randomBytes,timingSafeEqual} from 'node:crypto';
+import {membership,members,workspace,saveWorkspace} from './records.mjs';
+import {normalizeWorkspace,uid,now,type WorkspaceData,type Entry} from '../lib/model.ts';
+import {alertsFor,ALERT_CATEGORIES,type Alert} from '../lib/notifications.ts';
+
+// Opt-in Telegram alerts. Nobody receives anything until they connect their
+// own chat from their account page: the app issues a one-time code, the person
+// presses Start in the bot, and only then is that chat linked to their login.
+// Each person can pause, choose categories or disconnect at any time, and
+// /stop in Telegram pauses every link for that chat.
+// Messages hold a title and a link only; the record itself stays in the app.
+
+const TOKEN=/^\d{5,16}:[A-Za-z0-9_-]{30,64}$/;
+const CODE=/^[A-Za-z0-9_-]{20,64}$/;
+const CODE_MINUTES=15;
+const PER_TICK=5;
+
+export function telegramEnabled(){return process.env.TELEGRAM_ENABLED==='true'&&TOKEN.test(process.env.TELEGRAM_BOT_TOKEN||'');}
+const token=()=>process.env.TELEGRAM_BOT_TOKEN||'';
+/** Telegram echoes this in X-Telegram-Bot-Api-Secret-Token on every webhook call. */
+export function webhookSecret(){return createHmac('sha256',token()).update('atoll-commons telegram webhook').digest('hex');}
+export function webhookSecretValid(value:string|null){
+ const given=Buffer.from(value||''),expected=Buffer.from(webhookSecret());
+ return telegramEnabled()&&given.length===expected.length&&timingSafeEqual(given,expected);
+}
+const hash=(code:string)=>createHash('sha256').update(code).digest('hex');
+
+type Send=typeof fetch;
+export type TelegramError=Error&{status?:number;description?:string};
+/** Calls the Bot API. Errors never include the URL, which contains the token. */
+export async function telegramApi(method:string,body:object,send:Send=fetch){
+ const response=await send('https://api.telegram.org/bot'+token()+'/'+method,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.timeout(30000)});
+ const json:any=await response.json().catch(()=>({}));
+ if(!response.ok||!json.ok)throw Object.assign(new Error('Telegram '+method+' was not accepted.'),{status:response.status,description:String(json.description||'').slice(0,200)});
+ return json.result;
+}
+let cachedBot='';
+export async function botUsername(send:Send=fetch){
+ const configured=String(process.env.TELEGRAM_BOT_USERNAME||'').replace(/^@/,'');
+ if(/^[A-Za-z0-9_]{5,32}$/.test(configured))return configured;
+ cachedBot||=String((await telegramApi('getMe',{},send)).username||'');
+ return cachedBot;
+}
+
+// ---------- workspace access ----------
+type Store={load?:(id:string)=>Promise<any>;save?:(id:string,revision:number,data:WorkspaceData)=>Promise<boolean>};
+/** Applies a change with the workspace's revision check, retrying on a concurrent save. */
+async function change<T>(workspaceId:string,apply:(d:WorkspaceData)=>T,{load=workspace,save=saveWorkspace}:Store={}):Promise<T>{
+ for(let attempt=0;attempt<8;attempt++){
+  const row=await load(workspaceId);if(!row)throw new Error('Workspace not found.');
+  const d=normalizeWorkspace(JSON.parse(row.data));const before=JSON.stringify(d);
+  const result=apply(d);
+  if(JSON.stringify(d)===before||await save(workspaceId,row.revision,d))return result;
+ }
+ throw new Error('The workspace is busy. Try again.');
+}
+export const linkFor=(d:WorkspaceData,email:string)=>(d.telegramLinks||[]).find(l=>l.email===email.toLowerCase());
+export async function ownerWorkspaceId(){
+ const access:any=await membership(String(process.env.OWNER_EMAIL||'').trim().toLowerCase());
+ return access?.workspace_id as string|undefined;
+}
+
+// ---------- the person's own settings ----------
+/** Issues a one-time code and returns the t.me link that carries it. */
+export async function startTelegramLink(workspaceId:string,email:string,store:Store={},send:Send=fetch){
+ const bot=await botUsername(send);if(!bot)throw new Error('The Telegram bot is not reachable.');
+ const code=randomBytes(24).toString('base64url');
+ await change(workspaceId,d=>{
+  if(d.mode!=='live')throw new Error('Telegram alerts are for organization records. Open them first.');
+  let link=linkFor(d,email);
+  if(!link){link={id:uid(),title:'Telegram',status:'Pending',email:email.toLowerCase(),mutedCategories:[],sent:[],createdAt:now()};d.telegramLinks.push(link);}
+  link.codeHash=hash(code);link.codeExpires=new Date(Date.now()+CODE_MINUTES*60000).toISOString();link.updatedAt=now();
+ },store);
+ return 'https://t.me/'+bot+'?start='+code;
+}
+export async function updateTelegramLink(workspaceId:string,email:string,action:string,muted:string[]=[],store:Store={}){
+ return change(workspaceId,d=>{
+  const link=linkFor(d,email);if(!link)return 'Telegram is not connected.';
+  if(action==='disconnect'){d.telegramLinks=d.telegramLinks.filter(l=>l!==link);return 'Telegram disconnected. You will get no more messages.';}
+  if(!link.chatId)return 'Finish connecting in Telegram first.';
+  if(action==='pause'){link.status='Paused';link.note='Paused from your account page.';link.updatedAt=now();return 'Telegram alerts paused.';}
+  if(action==='resume'){link.status='Active';link.note='';link.sent=alertsFor(d,link).map(a=>a.key);link.updatedAt=now();return 'Telegram alerts resumed. Only new requests are sent.';}
+  if(action==='categories'){const known=ALERT_CATEGORIES.map(c=>c.id as string);link.mutedCategories=[...new Set(muted.filter(x=>known.includes(x)))];link.updatedAt=now();return 'Your alert choices are saved.';}
+  return 'Choose an action.';
+ },store);
+}
+export async function sendTelegramTest(workspaceId:string,email:string,send:Send=fetch,store:Store={}){
+ const row=await (store.load||workspace)(workspaceId);const d=normalizeWorkspace(JSON.parse(row.data));
+ const link=linkFor(d,email);if(!link?.chatId||link.status!=='Active')return 'Connect and turn on Telegram alerts first.';
+ await telegramApi('sendMessage',{chat_id:link.chatId,text:'Test message from Atoll Commons Operations. Your alerts are working.'},send);
+ return 'Test message sent. Check Telegram.';
+}
+
+// ---------- the bot ----------
+const escape=(value:string|number|undefined)=>String(value??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]!));
+export function alertMessage(alert:Alert,origin:string){
+ const url=origin+'/open?kind='+alert.kind+'&id='+encodeURIComponent(alert.id);
+ const secure=url.startsWith('https://');
+ return {text:'<b>'+escape(alert.heading)+'</b>\n'+escape(alert.title)+'\n<i>'+escape(alert.detail)+'</i>'+(secure?'':'\n\n'+escape(url)),parse_mode:'HTML',link_preview_options:{is_disabled:true},
+  ...(secure?{reply_markup:{inline_keyboard:[[{text:'Open in Atoll Commons',url}]]}}:{})};
+}
+const HELP='This bot sends Atoll Commons alerts to people who turn them on.\n\nTo connect: sign in to Atoll Commons, open Telegram alerts from your profile and tap Connect Telegram.\n\n/stop pauses alerts · /status shows what is connected';
+
+/** Handles one Telegram update. Only private chats and a few commands are understood. */
+export async function handleTelegramUpdate(update:any,{workspaceId,send=fetch,store={},role=async(email:string)=>((await membership(email)) as any)?.role as string|undefined}:{workspaceId:string;send?:Send;store?:Store;role?:(email:string)=>Promise<string|undefined>}){
+ const message=update?.message;
+ if(!message||message.chat?.type!=='private'||typeof message.text!=='string')return;
+ const chatId=String(message.chat.id);const [first='',argument='']=message.text.trim().split(/\s+/);
+ const command=first.split('@')[0].toLowerCase();
+ const reply=(text:string)=>telegramApi('sendMessage',{chat_id:chatId,text},send);
+ if(command==='/start'&&argument){
+  if(!CODE.test(argument))return reply('This link is not valid. '+HELP);
+  const codeHash=hash(argument);
+  const row=await (store.load||workspace)(workspaceId);const current=row?normalizeWorkspace(JSON.parse(row.data)):null;
+  const pending=current?.telegramLinks.find(l=>l.codeHash===codeHash);
+  const access=pending?await role(pending.email):undefined;
+  if(!pending||!access||access==='Disabled')return reply('This link has expired or was already used. Open Telegram alerts in Atoll Commons and tap Connect Telegram again.');
+  const result=await change(workspaceId,d=>{
+   const link=d.telegramLinks.find(l=>l.codeHash===codeHash);
+   if(!link||!(Date.parse(link.codeExpires||'')>Date.now()))return null;
+   Object.assign(link,{chatId,username:String(message.from?.username||'').slice(0,64),firstName:String(message.from?.first_name||'').slice(0,64),status:'Active',note:'',linkedAt:now(),updatedAt:now()});
+   delete link.codeHash;delete link.codeExpires;
+   const waiting=alertsFor(d,link);link.sent=waiting.map(a=>a.key); // only new requests are pushed
+   return {email:link.email,waiting:waiting.length};
+  },store);
+  if(!result)return reply('This link has expired or was already used. Open Telegram alerts in Atoll Commons and tap Connect Telegram again.');
+  return reply('Connected to Atoll Commons as '+result.email+'.\n\nYou will get a message when something needs you, such as a signature or an ExCo response.'+(result.waiting?' You already have '+result.waiting+' item'+(result.waiting===1?'':'s')+' waiting in the app.':'')+'\n\n/stop pauses alerts.');
+ }
+ if(command==='/stop'){
+  const paused=await change(workspaceId,d=>{let n=0;for(const l of d.telegramLinks)if(l.chatId===chatId&&l.status==='Active'){l.status='Paused';l.note='Paused with /stop in Telegram.';l.updatedAt=now();n++;}return n;},store);
+  return reply(paused?'Alerts paused. Turn them back on from Telegram alerts in Atoll Commons.':'No active alerts are connected to this chat.');
+ }
+ if(command==='/status'){
+  const row=await (store.load||workspace)(workspaceId);const d=row?normalizeWorkspace(JSON.parse(row.data)):null;
+  const links=(d?.telegramLinks||[]).filter(l=>l.chatId===chatId);
+  return reply(links.length?links.map(l=>l.email+': '+(l.status==='Active'?'alerts on':'paused')).join('\n'):'This chat is not connected. '+HELP);
+ }
+ return reply(HELP);
+}
+
+/** Sends new alerts to every active link. Claims each alert before sending, so a crash never repeats one. */
+export async function deliverTelegram(workspaceId:string,{send=fetch,store={},origin=String(process.env.APP_URL||''),roles,at=new Date()}:{send?:Send;store?:Store;origin?:string;roles?:Map<string,string>;at?:Date}={}){
+ const directory=roles||new Map(((await members(workspaceId)) as any[]).map(m=>[String(m.email).toLowerCase(),String(m.role)]));
+ const allowed=(l:Entry)=>l.status==='Active'&&!!l.chatId&&!!directory.get(l.email)&&directory.get(l.email)!=='Disabled';
+ const plan=await change(workspaceId,d=>{
+  const out:{linkId:string;chatId:string;alert:Alert}[]=[];
+  if(d.mode!=='live')return out;
+  for(const link of d.telegramLinks){
+   if(!allowed(link))continue;
+   const alerts=alertsFor(d,link,at);const keys=new Set(alerts.map(a=>a.key));
+   const sent=(link.sent||[]).filter((k:string)=>keys.has(k)); // forget alerts that are no longer pending
+   const fresh=alerts.filter(a=>!sent.includes(a.key)).slice(0,PER_TICK);
+   link.sent=[...sent,...fresh.map(a=>a.key)];
+   for(const alert of fresh)out.push({linkId:link.id,chatId:link.chatId,alert});
+  }
+  return out;
+ },store);
+ if(!plan.length)return 0;
+ const failed:{linkId:string;key:string;stop?:string}[]=[];
+ for(const item of plan){
+  try{await telegramApi('sendMessage',{chat_id:item.chatId,...alertMessage(item.alert,new URL(origin).origin)},send);}
+  catch(error){
+   const status=(error as TelegramError).status;
+   // 400/403: the chat is gone or the person blocked the bot. Stop instead of retrying.
+   failed.push({linkId:item.linkId,key:item.alert.key,stop:status===403||status===400?'Telegram refused the message ('+((error as TelegramError).description||'chat unavailable')+'). Connect again to resume.':undefined});
+  }
+ }
+ if(failed.length)await change(workspaceId,d=>{
+  for(const f of failed){
+   const link=d.telegramLinks.find(l=>l.id===f.linkId);if(!link)continue;
+   if(f.stop){link.status='Paused';link.note=f.stop;link.updatedAt=now();}
+   else link.sent=(link.sent||[]).filter((k:string)=>k!==f.key); // retried on the next check
+  }
+ },store);
+ return plan.length-failed.length;
+}
+
+/** Production start-up: webhook on HTTPS, long polling otherwise, and a delivery check every 20 seconds. */
+export async function startTelegram(){
+ if(!telegramEnabled())return;
+ const origin=new URL(String(process.env.APP_URL)).origin;
+ try{
+  await telegramApi('setMyCommands',{commands:[{command:'status',description:'Show what is connected'},{command:'stop',description:'Pause alerts'}]});
+  if(origin.startsWith('https://'))await telegramApi('setWebhook',{url:origin+'/api/telegram/webhook',secret_token:webhookSecret(),allowed_updates:['message'],max_connections:5});
+  else{await telegramApi('deleteWebhook',{});void poll();}
+ }catch(error){console.error('Telegram set-up failed:',(error as TelegramError).description||(error as Error).message);}
+ let working=false;
+ const tick=async()=>{if(working)return;working=true;try{const id=await ownerWorkspaceId();if(id)await deliverTelegram(id,{origin});}catch(error){console.error('Telegram alert check failed:',(error as TelegramError).description||(error as Error).message);}finally{working=false;}};
+ const timer=setInterval(tick,20000);timer.unref();void tick();
+}
+async function poll(){
+ let offset=0;
+ for(;;){
+  try{
+   const updates=await telegramApi('getUpdates',{offset,timeout:25,allowed_updates:['message']});
+   for(const update of updates){offset=update.update_id+1;const id=await ownerWorkspaceId();if(id)await handleTelegramUpdate(update,{workspaceId:id}).catch(()=>{});}
+  }catch{await new Promise(r=>setTimeout(r,5000));}
+ }
+}

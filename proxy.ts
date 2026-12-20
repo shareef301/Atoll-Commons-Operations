@@ -19,4 +19,4 @@ export async function proxy(request:NextRequest) {
   response.headers.set('Cache-Control','private, no-store');
   return response;
 }
-export const config={matcher:['/open','/','/signin','/account/password','/account/connections/:path*','/api/workspace','/api/files/:path*','/api/export/:path*','/api/resolutions/:path*','/api/signature','/auth/:path*','/oauth/authorize/:path*']};
+export const config={matcher:['/open','/','/signin','/account/password','/account/connections/:path*','/account/notifications/:path*','/api/workspace','/api/files/:path*','/api/export/:path*','/api/resolutions/:path*','/api/signature','/auth/:path*','/oauth/authorize/:path*']};

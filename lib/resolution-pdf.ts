@@ -208,7 +208,7 @@ export async function completeResolution({sent,resolution:r,stamps,events,organi
  const L=new Layout(doc,fonts,22*MM,22*MM,25*MM,22*MM,()=>{});
  L.paragraph('Certificate of completion',{font:fonts.bold,size:16,color:accent,gap:4});
  L.paragraph(organization.name+' · Atoll Commons Operations electronic signature record',{size:9,color:muted,gap:14});
- const facts:[string,string][]=[['Resolution',r.number+' · '+r.title],['Document ID',r.id],['Sent',maldivesTime(r.sentAt)+' by '+plain(r.sentBy)],['Completed',maldivesTime(new Date().toISOString())],['Signing order',r.sequential?'Sequential':'Any order'],['Sent document SHA-256',r.documentSha256]];
+ const facts:[string,string][]=[['Resolution',r.number+' · '+r.title],['Document ID',r.id],['Sent',maldivesTime(r.sentAt)+' by '+plain(r.sentBy)],['Completed',maldivesTime(new Date().toISOString())],['Signing order',r.sequential?'Sequential':'Any order'],['Sent document SHA-256',r.documentSha256],...(r.previousDocuments||[]).map((x:any,i:number):[string,string]=>['Earlier version '+(i+1)+' SHA-256',x.sha256+' (replaced '+maldivesTime(x.replacedAt)+')'])];
  for(const [k,v] of facts)L.paragraph(v,{hanging:k+':',size:9.5,gap:3});
  L.y-=10;L.paragraph('Signatories',{font:fonts.bold,size:12,gap:6});
  for(const s of r.signers){
@@ -217,7 +217,12 @@ export async function completeResolution({sent,resolution:r,stamps,events,organi
   L.paragraph(plain(s.email),{size:9,color:muted,gap:1});
   L.paragraph('Signed '+maldivesTime(s.signedAt)+' · '+(s.method==='drawn'?'drawn signature':'typed signature')+' · '+(s.channel==='email link'?'personal link emailed to this address':'authenticated workspace login'),{size:9,gap:1});
   L.paragraph(plain('IP '+(s.ip||'not recorded')+' · '+(s.userAgent||'device not recorded')),{size:8,color:muted,gap:1});
+  if(s.documentSha256&&s.documentSha256!==r.documentSha256)L.paragraph('Signed on the earlier version SHA-256 '+s.documentSha256+' (same wording; reissued after a signatory change)',{size:7.5,color:muted,gap:1});
   L.paragraph('Signature image SHA-256 '+s.signatureSha256,{size:7.5,color:muted,gap:8});
+ }
+ if(r.replacedSigners?.length){
+  L.y-=4;L.paragraph('Replaced signatories',{font:fonts.bold,size:12,gap:6});
+  for(const x of r.replacedSigners){L.ensure(40);L.paragraph(plain(x.name+' · '+x.office+' · '+x.email),{font:fonts.bold,size:9.5,gap:1});L.paragraph(plain('Replaced '+maldivesTime(x.replacedAt)+' by '+x.replacedBy+' before signing · '+x.reason),{size:8.5,color:muted,gap:6});}
  }
  L.y-=6;L.paragraph('Event history',{font:fonts.bold,size:12,gap:6});
  for(const e of events)L.paragraph(plain(e.actor+' · '+e.action+' · '+e.detail),{hanging:maldivesTime(e.at),hangingFont:fonts.regular,size:8.5,gap:2});

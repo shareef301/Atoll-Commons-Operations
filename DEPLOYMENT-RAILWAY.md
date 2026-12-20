@@ -38,6 +38,7 @@ Keep these runtime variables on the existing Railway service.
 | `SUPABASE_PUBLISHABLE_KEY` | Project's publishable key |
 | `SUPABASE_SECRET_KEY` | Project's server secret key |
 | `OWNER_EMAIL` | Exact email of the initial administrator |
+| `TELEGRAM_ENABLED`, `TELEGRAM_BOT_TOKEN` | Optional. Opt-in Telegram alerts; see [docs/telegram-alerts.md](docs/telegram-alerts.md) |
 
 Keep the secret key in Railway runtime variables. Never put it in `NEXT_PUBLIC_*`, `VITE_*`, build arguments, Git, screenshots, or chat. A legacy `service_role` key is supported for compatibility; prefer the current `sb_secret_` key type for deployment.
 
