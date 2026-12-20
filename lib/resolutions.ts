@@ -250,9 +250,44 @@ export function resendSigningRequest(d:WorkspaceData,r:Entry,a:ResolutionActor,s
  record(d,a,r,signer.kind==='external'?'Signing link reissued':'Signing reminder sent',signer.name+' · '+signer.email);
  return {signer,queued};
 }
+/**
+ * Replacing a signatory who has not signed yet, while the resolution is out.
+ * The wording does not change, so signatures already given are kept; the PDF
+ * is reissued with the new name and office, and both fingerprints, the reason
+ * and the replaced person stay in the history and on the certificate.
+ * prepareReplacement only validates; the caller renders the new PDF and then
+ * calls applyReplacement.
+ */
+export type Replacement={old:any;signer:any;reason:string};
+export function prepareReplacement(d:WorkspaceData,r:Entry,a:ResolutionActor,directory:SignerDirectoryEntry[],input:any,{emailLinks=false}:{emailLinks?:boolean}={}):Replacement{
+ check(isResolutionManager(d,a),'Governance or compliance secretary access is required.');
+ check(r.status==='Out for signature','Only a resolution out for signature can change signatories. Edit a draft directly.');
+ const old=r.signers.find((s:any)=>s.id===input?.signerId);check(old,'Signatory not found.');
+ check(old.status==='Pending','Only a signatory who has not signed yet can be replaced.');
+ const who=addressee(input,directory,'New signatory');
+ check(!r.signers.some((s:any)=>s!==old&&s.email===who.email),who.email+' is already a signatory on this resolution.');
+ const office=pdfSafe(required(input?.office,'Office or capacity of '+who.name,120),'Signatory office');
+ check(who.email!==old.email||who.name!==old.name||office!==old.office,'Change the person, name or office first.');
+ if(who.kind==='external')check(emailLinks,who.name+' ('+who.email+') would sign by email link, but email delivery is not turned on. Choose someone with a workspace login.');
+ const reason=required(input?.reason,'Reason for the change',1000);
+ return {old,signer:{id:uid(),...who,office,order:old.order,status:'Pending'},reason};
+}
+export function applyReplacement(d:WorkspaceData,r:Entry,a:ResolutionActor,{old,signer,reason}:Replacement,doc:{fileId:string;sha256:string;boxes:SignatureBox[]},mail:boolean){
+ const index=r.signers.indexOf(old);check(index>=0&&old.status==='Pending'&&r.status==='Out for signature','This signatory can no longer be replaced. Refresh and try again.');
+ if(signer.kind==='external'){signer.linkNonce=uid();signer.linkIssuedAt=now();}
+ const at=now(),previous=r.documentSha256;
+ r.signers[index]=signer;
+ r.replacedSigners=[...(r.replacedSigners||[]),{id:old.id,name:old.name,email:old.email,office:old.office,kind:old.kind,order:old.order,replacedAt:at,replacedBy:emailAddress(a.email),replacedById:signer.id,reason}];
+ r.previousDocuments=[...(r.previousDocuments||[]),{fileId:r.documentFileId,sha256:previous,replacedAt:at}];
+ r.documentFileId=doc.fileId;r.documentSha256=doc.sha256;r.boxes=doc.boxes;
+ d.mailOutbox.filter(j=>j.kind==='signature'&&j.recordId===r.id&&j.signerId===old.id&&j.status==='Queued').forEach(j=>{j.status='Cancelled';j.note='Signatory replaced.';});
+ record(d,a,r,'Signatory replaced',old.name+' ('+old.office+') replaced by '+signer.name+' ('+signer.office+', '+signer.email+') · '+reason+' · PDF reissued, SHA-256 '+String(previous).slice(0,16)+'… → '+doc.sha256.slice(0,16)+'…');
+ if(mail)queueSignatureMail(d,r);
+ return {message:signer.name+' replaces '+old.name+'. The PDF was reissued with the new name; signatures already given are kept.'};
+}
 export function recordSignature(d:WorkspaceData,r:Entry,a:ResolutionActor,proof:{method:'drawn'|'typed';fileId?:string;typedName?:string;sha256:string;ip:string;userAgent:string;mail:boolean;channel?:'workspace login'|'email link'}){
  const signer=signingTurn(r,a.email);check(signer,'This resolution is not awaiting your signature.');
- Object.assign(signer!,{status:'Signed',signedAt:now(),channel:proof.channel||'workspace login',method:proof.method,signatureFileId:proof.fileId||null,typedName:proof.typedName||null,signatureSha256:proof.sha256,ip:proof.ip,userAgent:proof.userAgent.slice(0,300)});
+ Object.assign(signer!,{status:'Signed',signedAt:now(),documentSha256:r.documentSha256,channel:proof.channel||'workspace login',method:proof.method,signatureFileId:proof.fileId||null,typedName:proof.typedName||null,signatureSha256:proof.sha256,ip:proof.ip,userAgent:proof.userAgent.slice(0,300)});
  record(d,a,r,'Signed',signer!.name+' · '+signer!.office);
  const complete=r.signers.every((s:any)=>s.status==='Signed');
  if(!complete&&proof.mail)queueSignatureMail(d,r);

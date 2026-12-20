@@ -1,6 +1,6 @@
 'use client';
 import {useState,useEffect,useMemo,type ReactNode} from 'react';
-import {Plus,ArrowRight,Eye,Send,PenLine,Ban,Check,Loader2,Trash2,Stamp,ShieldCheck,Users,Mail,MonitorSmartphone,ArrowUp,ArrowDown,UserPlus,RotateCw,FileText,Clock3,CircleCheck,PenTool} from 'lucide-react';
+import {Plus,ArrowRight,Eye,Send,PenLine,Ban,Check,Loader2,Trash2,Stamp,ShieldCheck,Users,Mail,MonitorSmartphone,ArrowUp,ArrowDown,UserPlus,RotateCw,FileText,Clock3,CircleCheck,PenTool,Repeat} from 'lucide-react';
 import {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription} from '@/components/ui/dialog';
 import {Sheet,SheetContent,SheetHeader,SheetTitle,SheetDescription} from '@/components/ui/sheet';
 import {useApp,PageTitle,TabBar,Button,Notice,Facts,Status,EmptyState,FileLink,f} from '../ui';
@@ -68,7 +68,7 @@ function SignerTag({s}:{s:{kind?:string}}){
 }
 
 function ResolutionSheet({record:r,onEdit,onClose}:{record?:Entry;onEdit:(r:Entry)=>void;onClose:()=>void}){
- const {data,user,permissions,form,run,request}=useApp();const [signing,setSigning]=useState(false);
+ const {data,user,permissions,form,run,request}=useApp();const [signing,setSigning]=useState(false);const [replacing,setReplacing]=useState<any>(null);
  const manager=!!permissions.resolutions;const turn=r&&signingTurn(r,user.email||'');const me=r&&resolutionSigner(r,user.email||'');
  const meeting=r?.meetingId?data.meetings.find(m=>m.id===r.meetingId):undefined;
  const due=r?currentSigners(r):[];
@@ -87,16 +87,19 @@ function ResolutionSheet({record:r,onEdit,onClose}:{record?:Entry;onEdit:(r:Entr
   <div className="signer-list">{r.signers.map((s:any)=><div className="signer-item" key={s.id}>
    <span className={'signer-dot '+String(s.status).toLowerCase()}>{initials(s.name)}</span>
    <div><b>{r.sequential?s.order+'. ':''}{s.name}</b><small>{s.office} · {s.email}</small><SignerTag s={s}/>{s.signedAt&&<small>Signed {formatTime(s.signedAt)} · {s.method==='drawn'?'drawn':'typed'} signature{s.channel==='email link'?' · via email link':''}</small>}{s.declineReason&&<small>Declined: {s.declineReason}</small>}</div>
-   <div className="signer-item-actions"><Status value={s.status}/>{manager&&r.status==='Out for signature'&&due.includes(s)&&<button className="text-link" onClick={()=>request('/api/resolutions/'+r.id,{action:'resend',signerId:s.id})}><RotateCw size={13}/> {s.kind==='external'?'Resend link':'Remind'}</button>}</div>
+   <div className="signer-item-actions"><Status value={s.status}/>{manager&&r.status==='Out for signature'&&due.includes(s)&&<button className="text-link" onClick={()=>request('/api/resolutions/'+r.id,{action:'resend',signerId:s.id})}><RotateCw size={13}/> {s.kind==='external'?'Resend link':'Remind'}</button>}{manager&&r.status==='Out for signature'&&s.status==='Pending'&&<button className="text-link" onClick={()=>setReplacing(s)}><Repeat size={13}/> Change</button>}</div>
   </div>)}</div>
+  {r.replacedSigners?.length>0&&<p className="metadata replaced-signers">Replaced before signing: {r.replacedSigners.map((x:any)=>x.name+' ('+x.office+')').join(', ')}. See the audit trail for reasons.</p>}
   <ResolutionPaper r={r} orgName={data.organization.name} registration={data.organization.registration} meetingTitle={meeting?.title} meetingDate={meeting?.date}/>
   {(r.documentFileId||r.finalFileId)&&<section className="spaced"><h2>Documents</h2>
    {r.finalFileId&&<><FileLink id={r.finalFileId} label="Signed resolution with certificate (PDF)"/><p className="metadata hash">SHA-256 {r.finalSha256}</p></>}
    {r.documentFileId&&<><FileLink id={r.documentFileId} label="Document as sent for signature (PDF)"/><p className="metadata hash">SHA-256 {r.documentSha256}</p></>}
+   {(r.previousDocuments||[]).map((x:any,i:number)=><div key={x.fileId}><FileLink id={x.fileId} label={'Earlier version '+(i+1)+' (before a signatory change)'}/><p className="metadata hash">SHA-256 {x.sha256}</p></div>)}
   </section>}
   {manager&&open(r)&&<div className="spaced"><Button onClick={()=>form({title:'Void '+r.number,description:'Voiding stops all signing, and outside signatories’ links stop working. Signatures already given remain in the history.',fields:[f('reason','Reason for voiding','textarea')],submit:'Void resolution',onSubmit:v=>run({type:'resolution_void',id:r.id,...v})})}><Ban size={16}/> Void</Button></div>}
   {r.history?.length>0&&<details className="spaced"><summary className="text-link">Audit trail</summary><div className="audit-list">{[...r.history].reverse().map((h:any)=><div className="audit-event" key={h.id}><div><h3>{h.action}</h3><small>{formatTime(h.at)} · {h.actor}</small><p className="metadata">{h.detail}</p></div></div>)}</div></details>}
   {signing&&turn&&<SignDialog r={r} signer={turn} onClose={()=>setSigning(false)}/>}
+  {replacing&&<ReplaceSignerDialog r={r} signer={replacing} onClose={()=>setReplacing(null)}/>}
  </div>}</SheetContent></Sheet>;
 }
 
@@ -239,6 +242,31 @@ function ResolutionEditor({record,from,onClose}:{record?:Entry;from?:string;onCl
    {error&&<p className="form-error" role="alert">{error}</p>}
    <div className="form-actions"><button className="button ghost" type="button" onClick={onClose}>Cancel</button><button className="button primary" type="submit" disabled={busy}>{busy?<Loader2 size={16} className="spin"/>:<Check size={16}/>} Save draft</button></div>
   </form></DialogContent></Dialog>;
+}
+
+/** Swap a signatory who has not signed yet. The PDF is reissued; signatures already given are kept. */
+function ReplaceSignerDialog({r,signer,onClose}:{r:Entry;signer:any;onClose:()=>void}){
+ const {request,busy}=useApp();const people=usePeople();
+ const [rows,setRows]=useState<PersonRow[]>([{name:'',email:'',office:signer.office||''}]);
+ const [reason,setReason]=useState('');const [error,setError]=useState('');
+ const signed=r.signers.filter((x:any)=>x.status==='Signed');
+ const others=people.filter(p=>!r.signers.some((x:any)=>x!==signer&&x.email===p.email));
+ async function submit(e:{preventDefault():void}){
+  e.preventDefault();setError('');
+  try{
+   const row=rows[0]!;if(!validEmail(row.email))throw new Error('Choose the new signatory or enter their email.');
+   await request('/api/resolutions/'+r.id,{action:'replace',signerId:signer.id,name:row.name,email:row.email,office:row.office,reason});onClose();
+  }catch(e){setError(e instanceof Error?e.message:'The signatory could not be changed.')}
+ }
+ return <Dialog open onOpenChange={o=>{if(!o)onClose()}}><DialogContent className="form-dialog resolution-editor"><DialogHeader><DialogTitle>Change signatory · {r.number}</DialogTitle><DialogDescription>Replace {signer.name} ({signer.office}), who has not signed yet.</DialogDescription></DialogHeader>
+  <form onSubmit={submit} className="record-form">
+   <PeopleRows rows={rows} setRows={setRows} people={others} max={1} noun="New signatory"/>
+   <div className="field full"><label htmlFor="replace-reason">Reason for the change</label><textarea id="replace-reason" rows={2} maxLength={1000} value={reason} onChange={e=>setReason(e.target.value)} placeholder="e.g. Ahmed is travelling; the Treasurer signs in his place"/><small>Recorded in the audit trail and on the signing certificate.</small></div>
+   <Notice><Stamp size={16}/><span>The PDF is reissued with the new name; the wording stays the same.{signed.length?' '+signed.map((x:any)=>x.name).join(', ')+(signed.length===1?' has':' have')+' already signed and '+(signed.length===1?'their signature is':'their signatures are')+' kept. The certificate shows which version each person signed.':''} {signer.kind==='external'?signer.name+'’s signing link stops working.':signer.name+' will no longer be asked to sign.'}</span></Notice>
+   {error&&<p className="form-error" role="alert">{error}</p>}
+   <div className="form-actions"><button className="button ghost" type="button" onClick={onClose}>Cancel</button><button className="button primary" type="submit" disabled={busy}>{busy?<Loader2 size={16} className="spin"/>:<Check size={16}/>} Change signatory</button></div>
+  </form>
+ </DialogContent></Dialog>;
 }
 
 function SignDialog({r,signer,onClose}:{r:Entry;signer:any;onClose:()=>void}){

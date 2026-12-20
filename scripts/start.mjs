@@ -10,6 +10,8 @@ try {
   await import('../dist/standalone/server.js');
   const {startMailWorker}=await import('../server/mail-worker.mjs');
   startMailWorker();
+  const {startTelegram}=await import('../server/telegram.ts');
+  void startTelegram();
 } catch (error) {
   console.error('Atoll Commons could not start:', error.message);
   process.exit(1);

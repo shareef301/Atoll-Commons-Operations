@@ -8,7 +8,7 @@ import {canDiscardEvidence} from '@/server/evidence-cleanup.mjs';
 import {mailConfigured} from '@/server/mail-config.mjs';
 import {signerDirectory} from '@/server/commands';
 import {uid,now,normalizeWorkspace,type Entry} from '@/lib/model';
-import {assertSendable,markSent,recordSignature,markCompleted,declineResolution,signingTurn,isResolutionManager,pdfSafe,currentSigners,resendSigningRequest,type LetterheadSnapshot} from '@/lib/resolutions';
+import {assertSendable,markSent,recordSignature,markCompleted,declineResolution,signingTurn,isResolutionManager,pdfSafe,currentSigners,resendSigningRequest,prepareReplacement,applyReplacement,type LetterheadSnapshot} from '@/lib/resolutions';
 import {renderResolution,completeResolution,letterheadKind,type LetterheadAsset} from '@/lib/resolution-pdf';
 
 const sha256=(bytes:Uint8Array)=>createHash('sha256').update(bytes).digest('hex');
@@ -92,6 +92,23 @@ export async function resendRequest(s:Session,id:string,signerId:unknown,operati
  await save(s,operationId);
  printDevelopmentLinks(s,r);
  return {message:queued?'A new request is being emailed to '+signer.email+(signer.kind==='external'?'. Earlier links no longer work.':'.'):'Recorded. Email delivery is off, so '+signer.name+' was not emailed.'};
+}
+
+/** Swaps a signatory who has not signed yet: reissues the PDF on the letterhead it was sent with. */
+export async function replaceSigner(s:Session,id:string,input:any,operationId:string){
+ const r=resolution(s,id);
+ const change=domain(()=>prepareReplacement(s.data,r,actor(s),signerDirectory(s),input,{emailLinks:linksDeliverable(s)}),403);
+ const candidate={...r,signers:r.signers.map((x:any)=>x===change.old?change.signer:x)};
+ const rendered=await render(s,candidate,await letterheadAsset(s,r.letterhead),false);
+ const written:string[]=[];let result;
+ try{
+  const file=await storeFile(s,written,{bytes:rendered.bytes,title:fileName(r)+'.pdf',scope:'resolution:'+r.id,mime:'application/pdf'});
+  result=domain(()=>applyReplacement(s.data,r,actor(s),change,{fileId:file.id,sha256:file.sha256,boxes:rendered.boxes},mailConfigured()),409);
+  await save(s,operationId);
+ }catch(e){await discard(written,e);throw e;}
+ printDevelopmentLinks(s,r);
+ const due=currentSigners(r).includes(change.signer);
+ return {message:result.message+(due?(emailing(s)?' '+change.signer.name+' is being emailed now.':change.signer.kind==='external'?'':' They will find it under Resolutions when they sign in.'):' They will be asked when it is their turn.')};
 }
 
 const PNG_SIGNATURE=[0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a];
