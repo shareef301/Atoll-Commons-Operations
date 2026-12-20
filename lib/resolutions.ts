@@ -64,6 +64,56 @@ export function signingTurn(r:Entry,email:string){
  if(r.sequential&&r.signers.some((s:any)=>s.order<signer.order&&s.status!=='Signed'))return undefined;
  return signer;
 }
+// ---------- signing on someone's behalf ----------
+const DAY=/^\d{4}-\d{2}-\d{2}$/;
+/** Delegations, active today, under which this person may sign for someone else. */
+export function delegationsFor(d:WorkspaceData,email:string,day=todayMaldives()){
+ const me=emailAddress(email);
+ return (d.signingDelegations||[]).filter(x=>x.status==='Active'&&x.delegateEmail===me&&x.from<=day&&(!x.until||x.until>=day));
+}
+export function delegationState(x:Entry,day=todayMaldives()){
+ if(x.status!=='Active')return x.status;
+ if(x.until&&x.until<day)return 'Expired';
+ return x.from>day?'Scheduled':'Active';
+}
+/** Every signature this person may give now: their own turn, and each turn of someone who delegated to them. */
+export function signableTurns(d:WorkspaceData,r:Entry,email:string,day=todayMaldives()):{signer:any;delegation?:Entry}[]{
+ const out:{signer:any;delegation?:Entry}[]=[];const own=signingTurn(r,email);if(own)out.push({signer:own});
+ for(const x of delegationsFor(d,email,day)){const s=signingTurn(r,x.principalEmail);if(s&&!out.some(o=>o.signer.id===s.id))out.push({signer:s,delegation:x});}
+ return out;
+}
+/** People whose resolutions this person may see because they sign for them. */
+const principalsOf=(d:WorkspaceData,email:string)=>delegationsFor(d,email).map(x=>x.principalEmail);
+
+/**
+ * A person names someone to sign resolutions for them, from a date and until a
+ * date or with no end. Only the person themselves sets it up; they, the
+ * delegate or the system owner can end it. The delegate signs with their own
+ * signature, and the signed record names both people.
+ */
+export function applyDelegationCommand(d:WorkspaceData,c:any,a:ResolutionActor,directory:SignerDirectoryEntry[]):{message:string;id?:string}|null{
+ if(!['signing_delegation_create','signing_delegation_end'].includes(c?.type))return null;
+ check(!['Disabled','External signatory'].includes(a.role),'This account cannot delegate signing.');
+ d.signingDelegations??=[];const me=emailAddress(a.email),today=todayMaldives();
+ const log=(x:Entry,action:string,detail:string)=>{const e={id:uid(),at:now(),actor:actorLabel(a),action,detail,recordId:x.id};d.audit.unshift(e);(x.history??=[]).push(e);};
+ if(c.type==='signing_delegation_create'){
+  const delegateEmail=emailAddress(c.delegateEmail);check(delegateEmail,'Choose who will sign for you.');check(delegateEmail!==me,'Choose someone other than yourself.');
+  const delegate=directory.find(p=>emailAddress(p.email)===delegateEmail&&p.role!=='Disabled');check(delegate,'They must be a workspace user who can sign in.');
+  const from=String(c.from||today);check(DAY.test(from)&&from>=today,'The start date must be today or later.');
+  const until=String(c.until||'');check(!until||(DAY.test(until)&&until>=from),'The end date must be on or after the start date.');
+  check(!d.signingDelegations.some(x=>x.principalEmail===me&&x.delegateEmail===delegateEmail&&x.status==='Active'&&(!x.until||x.until>=from)&&(!until||x.from<=until)),'You already have a delegation to them for these dates.');
+  const x:Entry={id:uid(),title:'Signing delegation',status:'Active',principalEmail:me,principalName:a.name.replace(/ \(via [^)]*\)$/,''),delegateEmail,delegateName:delegate!.name||delegateEmail,from,until,reason:String(c.reason||'').trim().slice(0,1000),createdAt:now()};
+  d.signingDelegations.push(x);log(x,'Signing delegated',x.delegateName+' may sign for '+x.principalName+' from '+from+(until?' to '+until:' with no end date'));
+  return {message:x.delegateName+' can sign for you from '+from+(until?' until '+until:', with no end date')+'.',id:x.id};
+ }
+ const x=(d.signingDelegations||[]).find(y=>y.id===c.id);check(x,'Delegation not found.');
+ check(x!.principalEmail===me||x!.delegateEmail===me||a.role==='System owner','Only the person who delegated, their delegate or the system owner can end this.');
+ check(x!.status==='Active','This delegation has already ended.');
+ Object.assign(x!,{status:'Ended',endedAt:now(),endedBy:me,endReason:String(c.reason||'').trim().slice(0,1000)});
+ log(x!,'Signing delegation ended',x!.delegateName+' no longer signs for '+x!.principalName);
+ return {message:'Delegation ended. '+x!.delegateName+' can no longer sign for '+x!.principalName+'.'};
+}
+
 /** Signers who should currently be notified (all pending in parallel mode, the next one in sequence). */
 export function currentSigners(r:Entry){
  if(r.status!=='Out for signature')return [];
@@ -296,10 +346,14 @@ export function applyReplacement(d:WorkspaceData,r:Entry,a:ResolutionActor,{old,
  if(mail)queueSignatureMail(d,r);
  return {message:signer.name+' replaces '+old.name+'. The PDF was reissued with the new name; signatures already given are kept.'};
 }
-export function recordSignature(d:WorkspaceData,r:Entry,a:ResolutionActor,proof:{method:'drawn'|'typed';fileId?:string;typedName?:string;sha256:string;ip:string;userAgent:string;mail:boolean;channel?:'workspace login'|'email link'|'connected app'}){
- const signer=signingTurn(r,a.email);check(signer,'This resolution is not awaiting your signature.');
+export function recordSignature(d:WorkspaceData,r:Entry,a:ResolutionActor,proof:{signerId?:string;method:'drawn'|'typed';fileId?:string;typedName?:string;sha256:string;ip:string;userAgent:string;mail:boolean;channel?:'workspace login'|'email link'|'connected app'}){
+ const turns=signableTurns(d,r,a.email);
+ const turn=proof.signerId?turns.find(t=>t.signer.id===proof.signerId):turns.length===1?turns[0]:undefined;
+ check(turns.length,'This resolution is not awaiting your signature.');check(turn,'Choose whose signature you are giving.');
+ const signer=turn!.signer,x=turn!.delegation;
+ if(x)Object.assign(signer,{signedBy:{name:a.name.replace(/ \(via [^)]*\)$/,''),email:emailAddress(a.email)},delegation:{id:x.id,from:x.from,until:x.until||''}});
  Object.assign(signer!,{status:'Signed',signedAt:now(),documentSha256:r.documentSha256,channel:proof.channel||'workspace login',method:proof.method,signatureFileId:proof.fileId||null,typedName:proof.typedName||null,signatureSha256:proof.sha256,ip:proof.ip,userAgent:proof.userAgent.slice(0,300)});
- record(d,a,r,'Signed',signer!.name+' · '+signer!.office);
+ record(d,a,r,'Signed',signer!.name+' · '+signer!.office+(x?' · signed on their behalf by '+signer.signedBy.name+' under a signing delegation':''));
  const complete=r.signers.every((s:any)=>s.status==='Signed');
  if(!complete&&proof.mail)queueSignatureMail(d,r);
  return {signer:signer!,complete};
@@ -326,9 +380,9 @@ export function visibleResolutions(d:WorkspaceData,a:ResolutionActor){
  if(a.role==='Disabled')return [];
  const all=withoutLinkSecrets(structuredClone(d.resolutions||[]));
  if(isResolutionManager(d,a))return all;
- const email=emailAddress(a.email);
- return all.filter(r=>r.status!=='Draft'&&r.signers.some((s:any)=>s.email===email)).map(r=>{
-  r.signers=r.signers.map((s:any)=>s.email===email?s:{...s,ip:undefined,userAgent:undefined,signatureFileId:undefined});
+ const email=emailAddress(a.email),mine=[email,...principalsOf(d,email)];
+ return all.filter(r=>r.status!=='Draft'&&r.signers.some((s:any)=>mine.includes(s.email))).map(r=>{
+  r.signers=r.signers.map((s:any)=>mine.includes(s.email)?s:{...s,ip:undefined,userAgent:undefined,signatureFileId:undefined});
   delete r.boxes;delete r.voidedBy;
   return r;
  });
@@ -338,8 +392,8 @@ export function resolutionFileAccess(d:WorkspaceData,a:ResolutionActor,file:Entr
  const r=(d.resolutions||[]).find(x=>x.id===String(file.scope).slice('resolution:'.length));
  if(!r)return false;
  if(isResolutionManager(d,a))return true;
- return r.status!=='Draft'&&!!resolutionSigner(r,a.email)&&(file.id===r.documentFileId||file.id===r.finalFileId);
+ return r.status!=='Draft'&&[a.email,...principalsOf(d,a.email)].some(e=>!!resolutionSigner(r,e))&&(file.id===r.documentFileId||file.id===r.finalFileId);
 }
-export const awaitingSignature=(d:WorkspaceData,email:string)=>(d.resolutions||[]).filter(r=>!!signingTurn(r,email));
+export const awaitingSignature=(d:WorkspaceData,email:string)=>(d.resolutions||[]).filter(r=>signableTurns(d,r,email).length>0);
 export const resolutionDateLabel=(date:string)=>new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(date+'T00:00:00Z'));
 export {todayMaldives};

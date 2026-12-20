@@ -22,7 +22,7 @@ export function projectWorkspace(s:AccessSession){let d=structuredClone(normaliz
   if(['Auditor','Approver','Observer'].includes(s.access.role)){d.reports=d.reports.filter(r=>JSON.parse(s.access.projects).includes(r.id));d.obligations=[];}
  }
  // Private workflow fields have their own grants, independent of legacy broad roles.
- d.duesAccounts=p.dues?structuredClone(s.data.duesAccounts):[];d.duesPayments=p.dues?structuredClone(s.data.duesPayments):[];
+ d.duesAccounts=p.dues?structuredClone(s.data.duesAccounts):[];d.duesPlans=p.dues?structuredClone(s.data.duesPlans||[]):[];d.duesPayments=p.dues?structuredClone(s.data.duesPayments):[];
  d.decisions=p.governance?structuredClone(s.data.decisions):[];
  d.communications=p.communications?structuredClone(s.data.communications):publicMemberUpdates(s.data,s.user.email);
  d.governanceSettings=p.communications||p.admin?structuredClone(s.data.governanceSettings):[];
@@ -47,6 +47,15 @@ export function projectWorkspace(s:AccessSession){let d=structuredClone(normaliz
  d.committees=resolutionManager?structuredClone(s.data.committees||[]):[];
  // Each person sees only their own saved signature.
  d.savedSignatures=(s.data.savedSignatures||[]).filter(x=>x.email===s.user.email.toLowerCase()&&s.access.role!=='Disabled').map(x=>({...x}));
+ // Signing delegations: each person sees those they gave or received; full access sees all.
+ d.signingDelegations=s.access.role==='Disabled'?[]:(s.data.signingDelegations||[]).filter(x=>fullAccess(s)||x.principalEmail===s.user.email.toLowerCase()||x.delegateEmail===s.user.email.toLowerCase()).map(x=>({...x}));
+ // Meetings: invited people see the meetings they are invited to, without minutes.
+ if(!fullAccess(s)&&!p.exco&&s.access.role!=='Disabled'){
+  const me=s.user.email.toLowerCase();
+  d.meetings=s.data.meetings.filter(m=>Array.isArray(m.people)&&m.people.some((x:{email:string})=>x.email===me)).map(m=>({id:m.id,title:m.title,type:m.type,date:m.date,time:m.time,endTime:m.endTime,location:m.location,link:m.link,agenda:m.agenda,status:m.status,people:m.people,organizer:m.organizer,owner:m.owner,cancelReason:m.cancelReason}));
+ }
+ // A calendar link's secret is never returned; only whether one exists.
+ d.calendarFeeds=(s.data.calendarFeeds||[]).filter(x=>x.email===s.user.email.toLowerCase()).map(x=>({id:x.id,title:'Calendar link',status:'Active',email:x.email,createdAt:x.createdAt}));
  // Telegram chat links are managed only on the person's own account page.
  d.telegramLinks=[];
  // A queued signature email's payload holds the signer's personal link.

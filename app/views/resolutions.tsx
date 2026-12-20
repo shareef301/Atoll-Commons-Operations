@@ -5,7 +5,7 @@ import {Plus,ArrowRight,Eye,Send,PenLine,Ban,Check,Loader2,Trash2,Stamp,ShieldCh
 import {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription} from '@/components/ui/dialog';
 import {Sheet,SheetContent,SheetHeader,SheetTitle,SheetDescription} from '@/components/ui/sheet';
 import {useApp,PageTitle,TabBar,Button,Notice,Facts,Status,EmptyState,FileLink,f} from '../ui';
-import {governingBodies,passageKinds,letterheadLayouts,defaultMargins,unsupportedPdfCharacters,signingTurn,resolutionSigner,currentSigners,todayMaldives,MAX_SIGNERS,MAX_COMMITTEE_MEMBERS} from '@/lib/resolutions';
+import {governingBodies,passageKinds,letterheadLayouts,defaultMargins,unsupportedPdfCharacters,signingTurn,signableTurns,resolutionSigner,currentSigners,todayMaldives,MAX_SIGNERS,MAX_COMMITTEE_MEMBERS} from '@/lib/resolutions';
 import {emailAddress} from '@/lib/governance';
 import {formatDate,formatTime,type Entry,type WorkspaceData} from '@/lib/model';
 import {ResolutionPaper} from './resolution-paper';
@@ -24,7 +24,7 @@ export function Resolutions(){
  const params=new URLSearchParams(route.split('?')[1]||'');
  const manager=!!permissions.resolutions;
  const selected=data.resolutions.find(r=>r.id===params.get('id'));
- const mine=data.resolutions.filter(r=>signingTurn(r,user.email||''));
+ const mine=data.resolutions.filter(r=>signableTurns(data,r,user.email||'').length>0);
  const [tab,setTab]=useState(params.get('tab')||(manager&&!mine.length?'all':'sign'));
  // Deep link from a meeting or decision opens a prefilled editor: #resolutions?from=meeting:<id>
  const [editor,setEditor]=useState<{record?:Entry;from?:string}|null>(()=>{const from=params.get('from');return from&&manager?{from}:null;});
@@ -40,7 +40,7 @@ export function Resolutions(){
   <TabBar value={tab} onChange={setTab} items={tabs}/>
   {tab==='letterheads'&&manager?<Letterheads/>:tab==='committees'&&manager?<Committees/>:<>
    {tab==='sign'&&<MySignature/>}
-   <div className="resolution-list">{list.map(r=><ResolutionRow key={r.id} r={r} mine={!!signingTurn(r,user.email||'')} onOpen={()=>go('resolutions?id='+r.id)}/>)}</div>
+   <div className="resolution-list">{list.map(r=><ResolutionRow key={r.id} r={r} mine={signableTurns(data,r,user.email||'').length>0} onOpen={()=>go('resolutions?id='+r.id)}/>)}</div>
    {!list.length&&<EmptyState title={tab==='sign'?'Nothing is waiting for your signature':'No resolutions here yet'} description={manager&&tab!=='sign'?'Create a resolution, choose a letterhead and add signatories — committee members, workspace users or anyone by email.':undefined}/>}
   </>}
   <ResolutionSheet record={selected} onEdit={r=>setEditor({record:r})} onClose={()=>go('resolutions'+(tab?'?tab='+tab:''))}/>
@@ -73,16 +73,16 @@ function SignerTag({s}:{s:{kind?:string}}){
 
 function ResolutionSheet({record:r,onEdit,onClose}:{record?:Entry;onEdit:(r:Entry)=>void;onClose:()=>void}){
  const {data,user,permissions,form,run,request}=useApp();const [signing,setSigning]=useState(false);const [replacing,setReplacing]=useState<any>(null);
- const manager=!!permissions.resolutions;const turn=r&&signingTurn(r,user.email||'');const me=r&&resolutionSigner(r,user.email||'');
+ const manager=!!permissions.resolutions;const turns=r?signableTurns(data,r,user.email||''):[];const turn=turns.find(t=>!t.delegation)?.signer;const [signFor,setSignFor]=useState<{signer:any;delegation?:Entry}|null>(null);const me=r&&resolutionSigner(r,user.email||'');
  const meeting=r?.meetingId?data.meetings.find(m=>m.id===r.meetingId):undefined;
  const due=r?currentSigners(r):[];
  return <Sheet open={!!r} onOpenChange={v=>{if(!v)onClose()}}><SheetContent className="record-sheet resolution-sheet"><SheetHeader><SheetTitle>{r?.title}</SheetTitle><SheetDescription>{r?.number} · Resolution of the {r?.body}</SheetDescription></SheetHeader>{r&&<div className="sheet-body">
-  <div className="card-topline"><Status value={turn?'Your signature needed':r.status}/><span className="metadata">{r.status==='Draft'?'Version '+r.version:signedCount(r)+' of '+r.signers.length+' signed'}</span></div>
+  <div className="card-topline"><Status value={turns.length?'Your signature needed':r.status}/><span className="metadata">{r.status==='Draft'?'Version '+r.version:signedCount(r)+' of '+r.signers.length+' signed'}</span></div>
   {r.status==='Declined'&&<Notice tone="amber">Declined by {r.signers.find((s:any)=>s.status==='Declined')?.name}: {r.signers.find((s:any)=>s.status==='Declined')?.declineReason}</Notice>}
   {r.status==='Voided'&&<Notice tone="amber">Voided: {r.voidReason}</Notice>}
   {r.status==='Superseded'&&<Notice tone="amber">Superseded {formatTime(r.supersededAt)}{r.replacementId?' by '+(data.resolutions.find(x=>x.id===r.replacementId)?.number||'a later resolution'):''}: {r.supersedeReason}. The signed copy below is kept for the record.</Notice>}
   {r.supersedes&&<Notice>Replaces {data.resolutions.find(x=>x.id===r.supersedes)?.number||'an earlier resolution'}, which is marked as superseded.</Notice>}
-  {turn&&<section className="panel spaced sign-callout"><h2>Your signature is requested</h2><p className="panel-copy">Read the full resolution below (or download the exact PDF), then sign as <b>{turn.office}</b>.</p><div className="button-row"><Button primary onClick={()=>setSigning(true)}><PenLine size={16}/> Review & sign</Button><Button onClick={()=>form({title:'Decline to sign · '+r.number,description:'Declining stops the signing request. The organizer sees your reason and can prepare a corrected resolution.',fields:[f('reason','Reason for declining','textarea')],submit:'Decline to sign',onSubmit:v=>request('/api/resolutions/'+r.id,{action:'decline',...v})})}>Decline</Button></div></section>}
+  {turns.filter(t=>t.delegation).map(t=><section className="panel spaced sign-callout delegated" key={t.signer.id}><h2>Sign for {t.signer.name}</h2><p className="panel-copy">{t.signer.name} delegated signing to you{t.delegation!.until?' until '+formatDate(t.delegation!.until,true):''}. You sign with your own signature as <b>{t.signer.office}</b>, and the record shows you signed on their behalf.</p><div className="button-row"><Button primary onClick={()=>setSignFor(t)}><PenLine size={16}/> Review & sign for {t.signer.name.split(' ')[0]}</Button></div></section>)}{turn&&<section className="panel spaced sign-callout"><h2>Your signature is requested</h2><p className="panel-copy">Read the full resolution below (or download the exact PDF), then sign as <b>{turn.office}</b>.</p><div className="button-row"><Button primary onClick={()=>setSigning(true)}><PenLine size={16}/> Review & sign</Button><Button onClick={()=>form({title:'Decline to sign · '+r.number,description:'Declining stops the signing request. The organizer sees your reason and can prepare a corrected resolution.',fields:[f('reason','Reason for declining','textarea')],submit:'Decline to sign',onSubmit:v=>request('/api/resolutions/'+r.id,{action:'decline',...v})})}>Decline</Button></div></section>}
   {me&&!turn&&r.status==='Out for signature'&&me.status==='Pending'&&<Notice>Signing is sequential. You will be asked to sign after the signatories before you.</Notice>}
   {manager&&r.status==='Draft'&&<div className="button-row">
    <Button onClick={()=>onEdit(r)}><PenLine size={16}/> Edit draft</Button>
@@ -92,7 +92,7 @@ function ResolutionSheet({record:r,onEdit,onClose}:{record?:Entry;onEdit:(r:Entr
   <h2 className="spaced">Signatories{r.sequential?' · in order':''}</h2>
   <div className="signer-list">{r.signers.map((s:any)=><div className="signer-item" key={s.id}>
    <span className={'signer-dot '+String(s.status).toLowerCase()}>{initials(s.name)}</span>
-   <div><b>{r.sequential?s.order+'. ':''}{s.name}</b><small>{s.office} · {s.email}</small><SignerTag s={s}/>{s.signedAt&&<small>Signed {formatTime(s.signedAt)} · {s.method==='drawn'?'drawn':'typed'} signature{s.channel==='email link'?' · via email link':s.channel==='connected app'?' · via connected app':''}</small>}{s.declineReason&&<small>Declined: {s.declineReason}</small>}</div>
+   <div><b>{r.sequential?s.order+'. ':''}{s.name}</b><small>{s.office} · {s.email}</small><SignerTag s={s}/>{s.signedBy&&<small className="on-behalf">Signed on their behalf by {s.signedBy.name}</small>}{s.signedAt&&<small>Signed {formatTime(s.signedAt)} · {s.method==='drawn'?'drawn':'typed'} signature{s.channel==='email link'?' · via email link':s.channel==='connected app'?' · via connected app':''}</small>}{s.declineReason&&<small>Declined: {s.declineReason}</small>}</div>
    <div className="signer-item-actions"><Status value={s.status}/>{manager&&r.status==='Out for signature'&&due.includes(s)&&<button className="text-link" onClick={()=>request('/api/resolutions/'+r.id,{action:'resend',signerId:s.id})}><RotateCw size={13}/> {s.kind==='external'?'Resend link':'Remind'}</button>}{manager&&r.status==='Out for signature'&&s.status==='Pending'&&<button className="text-link" onClick={()=>setReplacing(s)}><Repeat size={13}/> Change</button>}</div>
   </div>)}</div>
   {r.replacedSigners?.length>0&&<p className="metadata replaced-signers">Replaced before signing: {r.replacedSigners.map((x:any)=>x.name+' ('+x.office+')').join(', ')}. See the audit trail for reasons.</p>}
@@ -105,7 +105,7 @@ function ResolutionSheet({record:r,onEdit,onClose}:{record?:Entry;onEdit:(r:Entr
   {manager&&open(r)&&<div className="spaced"><Button onClick={()=>form({title:'Void '+r.number,description:'Voiding stops all signing, and outside signatories’ links stop working. Signatures already given remain in the history.',fields:[f('reason','Reason for voiding','textarea')],submit:'Void resolution',onSubmit:v=>run({type:'resolution_void',id:r.id,...v})})}><Ban size={16}/> Void</Button></div>}
   {manager&&r.status==='Completed'&&<div className="spaced"><Button onClick={()=>form({title:'Mark '+r.number+' as superseded',description:'Use this when a signed resolution is replaced or no longer in force. The signed PDF and certificate are kept unchanged; the resolution is shown as superseded with your reason.',fields:[f('reason','Reason','textarea'),f('replacementId','Replaced by','select',{required:false,options:[{label:'No replacement',value:''},...data.resolutions.filter(x=>x.id!==r.id&&!['Voided','Declined','Superseded'].includes(x.status)).map(x=>({label:x.number+' · '+x.title,value:x.id}))]})],submit:'Mark superseded',onSubmit:v=>run({type:'resolution_supersede',id:r.id,...v})})}><Ban size={16}/> Mark superseded</Button></div>}
   {r.history?.length>0&&<details className="spaced"><summary className="text-link">Audit trail</summary><div className="audit-list">{[...r.history].reverse().map((h:any)=><div className="audit-event" key={h.id}><div><h3>{h.action}</h3><small>{formatTime(h.at)} · {h.actor}</small><p className="metadata">{h.detail}</p></div></div>)}</div></details>}
-  {signing&&turn&&<SignDialog r={r} signer={turn} onClose={()=>setSigning(false)}/>}
+  {signing&&turn&&<SignDialog r={r} signer={turn} onClose={()=>setSigning(false)}/>}{signFor&&<SignDialog r={r} signer={signFor.signer} onBehalf onClose={()=>setSignFor(null)}/>}
   {replacing&&<ReplaceSignerDialog r={r} signer={replacing} onClose={()=>setReplacing(null)}/>}
  </div>}</SheetContent></Sheet>;
 }
@@ -276,10 +276,10 @@ function ReplaceSignerDialog({r,signer,onClose}:{r:Entry;signer:any;onClose:()=>
  </DialogContent></Dialog>;
 }
 
-function SignDialog({r,signer,onClose}:{r:Entry;signer:any;onClose:()=>void}){
+function SignDialog({r,signer,onClose,onBehalf=false}:{r:Entry;signer:any;onClose:()=>void;onBehalf?:boolean}){
  const {user,request,data}=useApp();const saved=data.savedSignatures?.[0] as unknown as SavedSignature|undefined;
- return <Dialog open onOpenChange={o=>{if(!o)onClose()}}><DialogContent className="form-dialog"><DialogHeader><DialogTitle>Sign {r.number}</DialogTitle><DialogDescription>You are signing “{r.title}” as {signer.office}.</DialogDescription></DialogHeader>
-  <SignatureForm defaultName={signer.name||user.name||''} saved={saved} allowRemember consentText="I have read this resolution and agree to sign it electronically. My account, the time, my IP address and device are recorded with my signature." onCancel={onClose} onSign={async body=>{await request('/api/resolutions/'+r.id,{action:'sign',...body});onClose();}}>
+ return <Dialog open onOpenChange={o=>{if(!o)onClose()}}><DialogContent className="form-dialog"><DialogHeader><DialogTitle>Sign {r.number}</DialogTitle><DialogDescription>{onBehalf?<>You are signing “{r.title}” on behalf of {signer.name}, as {signer.office}. Your own signature is used and the record names you both.</>:<>You are signing “{r.title}” as {signer.office}.</>}</DialogDescription></DialogHeader>
+  <SignatureForm defaultName={onBehalf?user.name||'':signer.name||user.name||''} saved={saved} allowRemember consentText="I have read this resolution and agree to sign it electronically. My account, the time, my IP address and device are recorded with my signature." onCancel={onClose} onSign={async body=>{await request('/api/resolutions/'+r.id,{action:'sign',signerId:signer.id,...body});onClose();}}>
    <div className="sign-document"><span><Stamp size={15}/> SHA-256 <code>{r.documentSha256?.slice(0,20)}…</code></span><FileLink id={r.documentFileId} label="Download the exact PDF"/></div>
   </SignatureForm>
  </DialogContent></Dialog>;

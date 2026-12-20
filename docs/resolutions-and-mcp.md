@@ -29,6 +29,8 @@
    - Set `SIGNING_LINK_SECRET` (32+ random characters). Without it, a key derived from `SUPABASE_SECRET_KEY` is used, and rotating that key invalidates links already sent.
 6. After the last signature, the signatures are stamped onto the **exact sent PDF**, and a certificate of completion is appended. The certificate contains the sent-document hash, each signer's account, time, IP and device, the signature-image hashes and the event history. Both PDFs stay in the evidence store and are included in backups.
 
+**Signing on someone's behalf.** From the profile menu → *Signing on my behalf*, anyone can let another workspace user sign resolutions for them, for a set period or with no end date, and end it at any time. While it is active the delegate sees the resolution under *Awaiting my signature*, signs with their own signature and consent, and the signer card and the certificate of completion both say "Signed on behalf of X by Y" with the delegation's dates. The delegate, the person who gave it and the System owner can end a delegation. Outside signatories (email links) cannot delegate.
+
 **Limits:** the PDF uses standard Latin fonts, so Dhivehi (Thaana) text is rejected when you save a draft. Put Dhivehi wording on the letterhead or attach it. The certificate records an electronic signature process. It does not establish that a meeting, quorum or other procedure was valid, and it is not legal advice on electronic-signature validity.
 
 ## Connecting ChatGPT (MCP)
@@ -55,6 +57,6 @@ The app is an MCP server at `https://<APP_URL>/api/mcp` with its own OAuth 2.1 a
 - Tokens are stored only as SHA-256 hashes. Access tokens last 30 minutes. Refresh tokens last 30 days, rotate on use, and replaying an old one revokes the whole grant.
 - People can see and disconnect their apps at `/account/connections`.
 
-**Tools:** `whoami`, `workspace_overview`, `search`, `fetch`, `list_records`, `get_record`, `list_signatories`, `draft_board_resolution`, `create_project_proposal`, `send_resolution_for_signature`, `void_resolution`, `supersede_resolution`, `sign_resolution`, `decline_resolution`, `remind_signatory`, `replace_signatory`, `notify_people`, `workspace_action`, `describe_action`, `list_users`, `manage_user_access`, `switch_workspace`, `log_expense`, `submit_expense_claim`, `review_expense_claim`, `send_telegram_message`.
+**Tools:** `whoami`, `workspace_overview`, `search`, `fetch`, `list_records`, `get_record`, `list_signatories`, `draft_board_resolution`, `create_project_proposal`, `send_resolution_for_signature`, `void_resolution`, `supersede_resolution`, `sign_resolution`, `decline_resolution`, `remind_signatory`, `replace_signatory`, `notify_people`, `workspace_action`, `describe_action`, `list_users`, `manage_user_access`, `switch_workspace`, `log_expense`, `submit_expense_claim`, `review_expense_claim`, `send_telegram_message`. Through `workspace_action`: `dues_plan_create`, `dues_plan_change`, `dues_plan_end`, `signing_delegation_create`, `signing_delegation_end`, `meeting_schedule`, `meeting_update`, `meeting_cancel`, `meeting_rsvp`. `sign_resolution` takes an optional `signerId` to sign for someone who delegated to you.
 
 OAuth tables are not part of `npm run backup`. After a restore, people simply reconnect.

@@ -1,4 +1,5 @@
 import {uid,now,normalizeWorkspace,type WorkspaceData,type Entry} from './model.ts';
+import {duesSummary as planDuesSummary,duesPlans,standardPlan,previousMonth,DUES_CURRENCIES,DUES_FREQUENCIES,planSummary} from './dues.ts';
 
 export type GovernanceActor={email:string;name:string;role:string;governance?:boolean;mailConfigured?:boolean};
 export const todayMaldives=(at=new Date())=>new Intl.DateTimeFormat('en-CA',{timeZone:'Indian/Maldives',year:'numeric',month:'2-digit',day:'2-digit'}).format(at);
@@ -43,20 +44,7 @@ export function validateAccessLink(d:WorkspaceData,p:any,email:string) {
  }
  return link;
 }
-export function duesSummary(d:WorkspaceData,member:Entry,day=todayMaldives()) {
- const account=d.duesAccounts?.find(x=>x.memberId===member.id);
- if(!account)return {configured:false,expected:0,paid:0,outstanding:0,credit:0,months:0,status:'Opening balance unconfirmed'};
- const start=account.startMonth as string;
- let end=day.slice(0,7);
- if(member.status==='Departed'&&member.departedAt)end=[end,String(member.departedAt).slice(0,7)].sort()[0];
- const monthIndex=(s:string)=>Number(s.slice(0,4))*12+Number(s.slice(5,7));
- const months=Math.max(0,monthIndex(end)-monthIndex(start)+1);
- const expected=account.openingCents+months*5000;
- const paid=d.duesPayments.filter(p=>p.memberId===member.id&&p.status==='Recorded'&&p.date<=day).reduce((n,p)=>n+p.amountCents,0);
- const currentNotLate=end===day.slice(0,7)&&day.slice(8)<'05'&&months>0?5000:0;
- const overdue=Math.max(0,expected-paid-currentNotLate);
- return {configured:true,expected:expected/100,paid:paid/100,outstanding:Math.max(0,expected-paid)/100,overdue:overdue/100,credit:Math.max(0,paid-expected)/100,months,status:overdue>0?'Payment not recorded':expected>paid?'Due before the 5th':'Up to date'};
-}
+export function duesSummary(d:WorkspaceData,member:Entry,day=todayMaldives()){return planDuesSummary(d,member,day);}
 export function communicationPolicy(d:WorkspaceData){return d.governanceSettings?.find(x=>x.id==='communications-policy')}
 export function eligibleReviewers(d:WorkspaceData) {
  return currentCommittee(d).map(seat=>{const link=d.accessLinks.find(l=>l.status==='Active'&&l.committeeId===seat.id&&l.role!=='General member'&&l.role!=='Disabled');return {seatId:seat.id,memberId:seat.memberId,name:seat.person,office:seat.title,email:link?.email||''}});
@@ -91,6 +79,38 @@ export function applyGovernanceCommand(d:WorkspaceData,c:any,a:GovernanceActor):
   const r:Entry={id:'communications-policy',title:'Member communication review',status:'Confirmed',review:c.review,reference,version:(old?.version||0)+1,history:old?.history||[]};
   d.governanceSettings=d.governanceSettings.filter(x=>x.id!==r.id);d.governanceSettings.push(r);record(d,a,r,'Communication safeguard configured');return {message:'Review safeguard saved. Existing drafts need fresh review.'};
  }
+ if(['dues_plan_create','dues_plan_change','dues_plan_end'].includes(type)){
+  // Setting what members pay is a governance decision, recorded with its reference.
+  check(p.admin||p.exco,'Only ExCo or the system owner can set dues plans.');
+  const month=(v:unknown,label:string)=>{const s=required(String(v??''),label,10).slice(0,7);check(/^\d{4}-(0[1-9]|1[0-2])$/.test(s),'Choose a valid '+label.toLowerCase()+'.');return s};
+  const reference=required(c.reason,'Decision or resolution reference',1000);
+  // The first plan change keeps the original setting as a recorded plan, so past balances do not move.
+  if(!d.duesPlans.length){const base=standardPlan(d);delete base.implicit;d.duesPlans.push({...base,createdAt:now()});}
+  const fields=(src:Record<string,unknown>,base?:Entry)=>{
+   const currency=String(src.currency??base?.currency??'MVR');check((DUES_CURRENCIES as readonly string[]).includes(currency),'Choose MVR or USD.');
+   const frequency=String(src.frequency??base?.frequency??'Monthly');check((DUES_FREQUENCIES as readonly string[]).includes(frequency),'Choose monthly, quarterly or yearly.');
+   const dueDay=Number(src.dueDay??base?.dueDay??5);check(Number.isInteger(dueDay)&&dueDay>=1&&dueDay<=28,'Choose a due day from 1 to 28.');
+   const appliesTo=String(src.appliesTo??base?.appliesTo??'all');check(['all','exco','selected'].includes(appliesTo),'Choose who pays.');
+   const memberIds=appliesTo==='selected'?[...new Set((Array.isArray(src.memberIds)?src.memberIds:base?.memberIds||[]).map(String))]:[];
+   if(appliesTo==='selected'){check(memberIds.length>0,'Choose at least one member.');for(const id of memberIds)find(d.members,String(id));}
+   const amountCents=src.amount!==undefined&&src.amount!==''?cents(src.amount):base?Number(base.amountCents):cents(src.amount);check(amountCents>0,'The amount must be more than zero.');
+   return {currency,frequency,dueDay,appliesTo,memberIds,amountCents};
+  };
+  if(type==='dues_plan_create'){
+   const r:Entry={id:uid(),title:required(c.title,'Plan name',120),status:'Active',...fields(c),effectiveFrom:month(c.effectiveFrom,'Effective from'),effectiveTo:'',reference,createdAt:now()};
+   d.duesPlans.push(r);record(d,a,r,'Dues plan created','dues');return {message:r.title+' starts '+r.effectiveFrom+': '+planSummary(r)+'.',id:r.id};
+  }
+  const old=find(d.duesPlans,c.id);
+  if(type==='dues_plan_end'){
+   const last=month(c.lastMonth,'Last billed month');check(last>=previousMonth(old.effectiveFrom),'The last month cannot be before the plan starts.');check(!old.effectiveTo||last<=old.effectiveTo,'This plan already ends earlier.');
+   old.effectiveTo=last;old.endReference=reference;record(d,a,old,'Dues plan ended','dues');return {message:old.title+' is billed up to '+last+'.'};
+  }
+  const from=month(c.effectiveFrom,'Effective from');check(from>old.effectiveFrom,'A change must start after the current plan started. To correct the start, end this plan and create a new one.');
+  check(!old.effectiveTo||from<=old.effectiveTo,'This plan has already ended.');
+  const r:Entry={id:uid(),title:old.title,status:'Active',...fields(c,old),effectiveFrom:from,effectiveTo:old.effectiveTo||'',reference,previousId:old.id,createdAt:now()};
+  old.effectiveTo=previousMonth(from);old.replacedBy=r.id;d.duesPlans.push(r);
+  record(d,a,r,'Dues plan changed','dues');return {message:r.title+' changes from '+from+': '+planSummary(r)+'.',id:r.id};
+ }
  if(type==='dues_account'){
   check(p.duesWrite,'Dues recording access is required.');const member=find(d.members,c.memberId);
   check(!d.duesAccounts.some(x=>x.memberId===member.id),'This opening balance is already recorded. Use a correction with evidence.');
@@ -108,9 +128,11 @@ export function applyGovernanceCommand(d:WorkspaceData,c:any,a:GovernanceActor):
   const tx=find(d.transactions,c.transactionId);check(tx.type==='Income'&&tx.status==='Reconciled','Link a reconciled income transaction.');
   const amount=cents(c.amount);check(amount>0,'Payment must be greater than zero.');
   const allocated=d.duesPayments.filter(x=>x.transactionId===tx.id&&x.status==='Recorded').reduce((n,x)=>n+x.amountCents,0);
-  check(allocated+amount<=Math.round(tx.amount*100),'Allocations cannot exceed the recorded income.');
+  // Income is recorded in MVR; a USD payment is checked against its own receipt reference instead.
+  if((c.currency||'MVR')==='MVR')check(allocated+amount<=Math.round(tx.amount*100),'Allocations cannot exceed the recorded income.');
   check(tx.date>=account!.startMonth+'-01'&&tx.date<=todayMaldives(),'Use a payment after the opening period and no later than today. Earlier payments belong in the confirmed opening balance.');
-  const r:Entry={id:uid(),title:member.title,status:'Recorded',memberId:member.id,date:tx.date,amountCents:amount,transactionId:tx.id,reference:required(c.reason,'Receipt allocation reference')};
+  const currency=String(c.currency||'MVR');check((DUES_CURRENCIES as readonly string[]).includes(currency),'Choose MVR or USD.');
+  const r:Entry={id:uid(),title:member.title,status:'Recorded',memberId:member.id,date:tx.date,amountCents:amount,currency,transactionId:tx.id,reference:required(c.reason,'Receipt allocation reference')};
   d.duesPayments.push(r);record(d,a,r,'Dues payment allocated','dues');return {message:'Payment linked to existing income; no duplicate transaction was created.'};
  }
  if(type==='dues_reverse'){

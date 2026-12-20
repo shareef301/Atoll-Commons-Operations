@@ -1,6 +1,6 @@
 import type {WorkspaceData,Entry} from './model.ts';
 import {emailAddress,todayMaldives,eligibleReviewers} from './governance.ts';
-import {signingTurn} from './resolutions.ts';
+import {signingTurn,delegationsFor} from './resolutions.ts';
 
 // Personal alerts for people who turned on a messaging channel (Telegram).
 // Alerts are derived from the records themselves, so they follow the same
@@ -29,6 +29,8 @@ export function pendingAlerts(d:WorkspaceData,email:string,at=new Date(),role=''
  for(const r of d.resolutions||[]){
   const signer=signingTurn(r,me);
   if(signer)out.push({key:'sig:'+r.id+':'+r.version+':'+signer.id,category:'signatures',heading:'Signature requested',title:r.title,detail:r.number+' · sign as '+signer.office,kind:'resolutions',id:r.id});
+  // Turns of people who delegated signing to this person.
+  for(const x of delegationsFor(d,me,today)){const s=signingTurn(r,x.principalEmail);if(s&&s.email!==me)out.push({key:'sig:'+r.id+':'+r.version+':'+s.id+':for',category:'signatures',heading:'Signature requested for '+x.principalName,title:r.title,detail:r.number+' · you may sign as '+s.office+' on their behalf',kind:'resolutions',id:r.id});}
   if(emailAddress(r.sentBy)===me){
    if(r.status==='Completed'&&recent(r.completedAt,at))out.push({key:'done:'+r.id,category:'outcomes',heading:'Resolution fully signed',title:r.title,detail:r.number+' · the signed PDF is ready',kind:'resolutions',id:r.id});
    const declined=(r.signers||[]).find((s:any)=>s.status==='Declined');
