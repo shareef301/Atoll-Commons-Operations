@@ -8,7 +8,7 @@ import {canDiscardEvidence} from '@/server/evidence-cleanup.mjs';
 import {mailConfigured} from '@/server/mail-config.mjs';
 import {signerDirectory} from '@/server/commands';
 import {uid,now,normalizeWorkspace,type Entry} from '@/lib/model';
-import {assertSendable,markSent,recordSignature,markCompleted,declineResolution,signingTurn,isResolutionManager,pdfSafe,currentSigners,resendSigningRequest,prepareReplacement,applyReplacement,type LetterheadSnapshot} from '@/lib/resolutions';
+import {assertSendable,markSent,recordSignature,markCompleted,declineResolution,signingTurn,signableTurns,isResolutionManager,pdfSafe,currentSigners,resendSigningRequest,prepareReplacement,applyReplacement,type LetterheadSnapshot} from '@/lib/resolutions';
 import {renderResolution,completeResolution,letterheadKind,type LetterheadAsset} from '@/lib/resolution-pdf';
 
 const sha256=(bytes:Uint8Array)=>createHash('sha256').update(bytes).digest('hex');
@@ -123,7 +123,7 @@ async function signatureImage(dataUrl:unknown){
  return bytes;
 }
 
-export type SignInput={method?:unknown;signature?:unknown;typedName?:unknown;consent?:unknown;remember?:unknown};
+export type SignInput={signerId?:unknown;method?:unknown;signature?:unknown;typedName?:unknown;consent?:unknown;remember?:unknown};
 type Mark={png?:Uint8Array;typedName?:string};
 async function signatureMark(input:SignInput):Promise<Mark>{
  if(input.method==='drawn')return {png:await signatureImage(input.signature)};
@@ -155,7 +155,7 @@ function orphanedImage(s:Session,old?:Entry){
 
 export async function signResolution(s:Session,id:string,input:SignInput,meta:{ip:string;userAgent:string;channel?:'workspace login'|'email link'|'connected app'},operationId:string){
  const r=resolution(s,id);
- if(!signingTurn(r,s.user.email))throw new AppError('This resolution is not awaiting your signature.',403);
+ if(!signableTurns(s.data,r,s.user.email).length)throw new AppError('This resolution is not awaiting your signature.',403);
  if(input.consent!==true)throw new AppError('Confirm that you agree to sign electronically.');
  const external=s.access.role==='External signatory';
  let mark:Mark,reuseFileId:string|undefined;
@@ -167,7 +167,7 @@ export async function signResolution(s:Session,id:string,input:SignInput,meta:{i
  const written:string[]=[];let replacedKey:string|undefined;
  try{
   const image=reuseFileId?{id:reuseFileId}:mark.png?await storeFile(s,written,{bytes:mark.png,title:'signature-'+fileName(r)+'.png',scope:'signature',mime:'image/png'}):undefined;
-  const {complete}=domain(()=>recordSignature(s.data,r,actor(s),{method:mark.png?'drawn':'typed',fileId:image?.id,typedName:mark.typedName,sha256:markSha(mark),ip:meta.ip,userAgent:meta.userAgent,channel:meta.channel,mail:mailConfigured()}),403);
+  const {complete}=domain(()=>recordSignature(s.data,r,actor(s),{signerId:typeof input.signerId==='string'?input.signerId:undefined,method:mark.png?'drawn':'typed',fileId:image?.id,typedName:mark.typedName,sha256:markSha(mark),ip:meta.ip,userAgent:meta.userAgent,channel:meta.channel,mail:mailConfigured()}),403);
   if(input.remember===true&&!external&&input.method!=='saved')replacedKey=orphanedImage(s,rememberMark(s,mark,image?.id));
   if(complete){
    const {bytes:sent}=await storedBytes(s,r.documentFileId);

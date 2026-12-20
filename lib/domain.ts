@@ -1,6 +1,7 @@
 import {ORG_FUNDS,REIMBURSEMENT_CHOICES,uid,now,addDays,addMonths,type WorkspaceData,type Entry,type Milestone,type Collection,type History} from './model.ts';
 import {applyGovernanceCommand} from './governance.ts';
-import {applyResolutionCommand,type SignerDirectoryEntry} from './resolutions.ts';
+import {applyMeetingCommand} from './meetings.ts';
+import {applyResolutionCommand,applyDelegationCommand,type SignerDirectoryEntry} from './resolutions.ts';
 export type Actor={name:string;email:string;role:string;governance:boolean;projects:string[];mailConfigured?:boolean;signerDirectory?:SignerDirectoryEntry[]};
 export function requireValue(condition:unknown,message:string):asserts condition{if(!condition)throw new Error(message)}
 const text=(v:any,max=10000)=>typeof v==='string'?v.trim().slice(0,max):'';
@@ -84,6 +85,8 @@ function applyClaimCommand(d:WorkspaceData,c:any,a:Actor):{message:string;id?:st
 export function applyCommand(d:WorkspaceData,c:any,a:Actor):{message:string;id?:string}{
  requireValue(c&&typeof c.type==='string','Choose an action.');
  const claimResult=applyClaimCommand(d,c,a);if(claimResult)return claimResult;
+ const delegationResult=applyDelegationCommand(d,c,a,a.signerDirectory||[]);if(delegationResult)return delegationResult;
+ const meetingResult=applyMeetingCommand(d,c,a);if(meetingResult)return meetingResult;
  requireValue(!['General member','Disabled'].includes(a.role),'This account can only read approved member updates.');
  const governanceResult=applyGovernanceCommand(d,c,a);if(governanceResult)return governanceResult;
  const resolutionResult=applyResolutionCommand(d,c,a,a.signerDirectory||[]);if(resolutionResult)return resolutionResult;

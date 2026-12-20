@@ -216,6 +216,7 @@ export async function completeResolution({sent,resolution:r,stamps,events,organi
   L.paragraph(s.name+' · '+s.office,{font:fonts.bold,size:10,gap:1});
   L.paragraph(plain(s.email),{size:9,color:muted,gap:1});
   L.paragraph('Signed '+maldivesTime(s.signedAt)+' · '+(s.method==='drawn'?'drawn signature':'typed signature')+' · '+(s.channel==='email link'?'personal link emailed to this address':s.channel==='connected app'?'connected app authorized by this signed-in account, on the signer\'s instruction':'authenticated workspace login'),{size:9,gap:1});
+  if(s.signedBy)L.paragraph(plain('Signed on behalf of '+s.name+' by '+s.signedBy.name+' ('+s.signedBy.email+'), under a signing delegation from '+s.delegation?.from+(s.delegation?.until?' to '+s.delegation.until:' with no end date')+' set up by '+s.name),{size:9,gap:1});
   L.paragraph(plain('IP '+(s.ip||'not recorded')+' · '+(s.userAgent||'device not recorded')),{size:8,color:muted,gap:1});
   if(s.documentSha256&&s.documentSha256!==r.documentSha256)L.paragraph('Signed on the earlier version SHA-256 '+s.documentSha256+' (same wording; reissued after a signatory change)',{size:7.5,color:muted,gap:1});
   L.paragraph('Signature image SHA-256 '+s.signatureSha256,{size:7.5,color:muted,gap:8});

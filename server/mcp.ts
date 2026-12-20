@@ -28,7 +28,7 @@ type Tool={name:string;title:string;description:string;inputSchema:Json;annotati
 type View=ReturnType<typeof projectWorkspace>;
 
 class ToolError extends Error{}
-const COLLECTIONS=['projects','milestones','activities','obligations','meetings','members','committee','transactions','donations','assets','reports','submissions','files','rules','cases','decisions','communications','resolutions','letterheads','committees','duesAccounts','duesPayments','claims'] as const;
+const COLLECTIONS=['projects','milestones','activities','obligations','meetings','members','committee','transactions','donations','assets','reports','submissions','files','rules','cases','decisions','communications','resolutions','letterheads','committees','duesAccounts','duesPayments','duesPlans','claims','signingDelegations'] as const;
 const SUMMARY_KEYS=['id','title','status','number','code','projectId','owner','reviewer','due','reviewDue','date','type','amount','authority','year','version','kind','body','category','sentAt','completedAt','publishedAt','person','end'];
 const MAX_TEXT=60000;
 
@@ -45,7 +45,7 @@ function link(origin:string,collection:string,r:Entry){
  const hash=collection==='projects'?'project/'+r.id:collection==='milestones'?'project/'+r.projectId+'?view='+(r.status==='Accepted'?'completed':'active')+'&milestone='+r.id:
   collection==='reports'?'report/'+r.id:['decisions','communications','resolutions'].includes(collection)?collection+'?id='+r.id:
   collection==='letterheads'?'resolutions?tab=letterheads':['transactions','donations','assets'].includes(collection)?'finance':['obligations','submissions'].includes(collection)?'compliance':
-  ['duesAccounts','duesPayments'].includes(collection)?'dues':collection==='claims'?'claims':collection==='activities'?'activities':collection==='rules'?'settings?tab=rules':'governance';
+  ['duesAccounts','duesPayments','duesPlans'].includes(collection)?'dues':collection==='claims'?'claims':collection==='activities'?'activities':collection==='rules'?'settings?tab=rules':'governance';
  return origin+'/#'+hash;
 }
 function rows(view:View,collection:string):Entry[]{
@@ -74,6 +74,11 @@ const ACTION_GUIDE:Record<string,string>={
  member_details:'{id (member), values {title, email, phone, address, occupation, reviewNotes, reason}}.',
  meeting:'{id, present, minutes, resolution, election, confirm}: finalizes a meeting.',
  reconcile:'{id (transaction), fileId}.',
+ signing_delegation_create:'{delegateEmail, from (YYYY-MM-DD, today or later), until (YYYY-MM-DD, or leave out for no end date), reason}. Lets that workspace user sign resolutions on the signed-in person\'s behalf.',
+ signing_delegation_end:'{id (delegation), reason}. The person who delegated, their delegate or the system owner.',
+ dues_plan_create:'{title, amount, currency (MVR|USD), frequency (Monthly|Quarterly|Yearly), dueDay (1-28), appliesTo (all|exco|selected), memberIds (when selected), effectiveFrom (YYYY-MM or a date), reason (decision or resolution reference)}. ExCo or the system owner.',
+ dues_plan_change:'{id (plan), effectiveFrom (YYYY-MM, after the plan started), reason, and any of amount, currency, frequency, dueDay, appliesTo, memberIds}. Ends the old plan the month before and keeps its history.',
+ dues_plan_end:'{id (plan), lastMonth (YYYY-MM, last month billed), reason}.',
  claim_submit:'{title, date (YYYY-MM-DD, when you paid), amount (MVR), category, note, fileId (a receipt uploaded in the app) or noReceiptReason}. Anyone with a login; the claim is for the signed-in person.',
  claim_withdraw:'{id (claim), reason}. Only your own claim, while it is still Submitted.',
  claim_review:'{id (claim), action}. action: approve {amount (optional, up to the amount claimed; a lower amount needs note), category, projectId, note}; reject {reason}. Treasurer and full-access roles; never your own claim.',
@@ -100,7 +105,7 @@ const ACTION_GUIDE:Record<string,string>={
  committee_group_archive:'{id}.',
  letterhead_archive:'{id}.',
 };
-const WORKSPACE_ACTIONS=['create','project','milestone','record_status','checklist','attach_evidence','response','case','resolve_case','meeting','member_details','reconcile','report','submission','deadline_decision','complete_internal','organization','rule','decision_save','decision_open','decision_respond','decision_close','decision_finalize','communication_save','communication_review','communication_request_review','communication_publish','governance_policy','dues_account','dues_account_correct','dues_payment','dues_reverse','dues_note','committee_group_save','committee_group_archive','letterhead_archive','resolution_supersede','reimbursement','claim_submit','claim_withdraw','claim_review'] as const;
+const WORKSPACE_ACTIONS=['create','project','milestone','record_status','checklist','attach_evidence','response','case','resolve_case','meeting','member_details','reconcile','report','submission','deadline_decision','complete_internal','organization','rule','decision_save','decision_open','decision_respond','decision_close','decision_finalize','communication_save','communication_review','communication_request_review','communication_publish','governance_policy','dues_account','dues_account_correct','dues_payment','dues_reverse','dues_note','committee_group_save','committee_group_archive','letterhead_archive','resolution_supersede','reimbursement','claim_submit','claim_withdraw','claim_review','dues_plan_create','dues_plan_change','dues_plan_end','signing_delegation_create','signing_delegation_end'] as const;
 const collectionEnum={type:'string',enum:[...COLLECTIONS],description:'Record type'};
 const readOnly={readOnlyHint:true,destructiveHint:false,openWorldHint:false};
 
@@ -175,11 +180,11 @@ const tools:Tool[]=[
   run:async(args,_view,ctx,session)=>{const id=str(args.id,'Resolution id',100);const result=await ctx.resolutionAction(session,'send',id,{});return {id,status:'Out for signature',message:result.message,review:ctx.origin+'/#resolutions?id='+id};}},
  {name:'sign_resolution',title:'Sign a resolution',write:true,
   description:'Signs a resolution that is waiting for the signed-in person\'s signature, using their saved signature (method "saved") or their typed full name (method "typed"). Only call this when the user has read the resolution and explicitly asked to sign it now. The certificate records that the signature was applied through this connected app.',
-  inputSchema:{type:'object',properties:{id:{type:'string'},method:{type:'string',enum:['saved','typed'],description:'"saved" uses the signature saved in the app; "typed" uses typedName'},typedName:{type:'string',description:'Full name, for method "typed"'},confirm:{type:'boolean',description:'Must be true: the user read the resolution and agrees to sign electronically'}},required:['id','method','confirm'],additionalProperties:false},
+  inputSchema:{type:'object',properties:{id:{type:'string'},signerId:{type:'string',description:'Only when signing on behalf of someone who delegated signing to you: their signatory id (from get_record)'},method:{type:'string',enum:['saved','typed'],description:'"saved" uses the signature saved in the app; "typed" uses typedName'},typedName:{type:'string',description:'Full name, for method "typed"'},confirm:{type:'boolean',description:'Must be true: the user read the resolution and agrees to sign electronically'}},required:['id','method','confirm'],additionalProperties:false},
   annotations:{readOnlyHint:false,destructiveHint:true,idempotentHint:false,openWorldHint:false},
   run:async(args,_view,ctx,session)=>{
    if(args.confirm!==true)throw new ToolError('Ask the user to confirm they read the resolution and agree to sign electronically, then call again with confirm true.');
-   const id=str(args.id,'Resolution id',100);const result=await ctx.resolutionAction(session,'sign',id,{method:args.method,typedName:args.typedName,consent:true});
+   const id=str(args.id,'Resolution id',100);const result=await ctx.resolutionAction(session,'sign',id,{...(args.signerId?{signerId:String(args.signerId)}:{}),method:args.method,typedName:args.typedName,consent:true});
    return {id,message:result.message,review:ctx.origin+'/#resolutions?id='+id};
   }},
  {name:'decline_resolution',title:'Decline to sign',write:true,
