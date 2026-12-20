@@ -13,7 +13,11 @@ import {
   notificationDestination,
   workspaceDestination,
 } from '../server/sign-in.ts';
-import { mailConfigured, updatesConfigured } from '../server/mail-config.mjs';
+import {
+  mailConfigured,
+  updatesConfigured,
+  testRecipient,
+} from '../server/mail-config.mjs';
 import {
   deliverOne,
   emailJobAllowed,
@@ -156,6 +160,30 @@ function meeting() {
   );
   return d;
 }
+
+void test('only the named owner can test the configured general mailbox while both switches are off', () => {
+  const state = { user: { email: admin.email }, access: admin, data: live() };
+  process.env.OWNER_EMAIL = admin.email;
+  process.env.MAIL_ENABLED = 'false';
+  process.env.MAIL_UPDATES_ENABLED = 'false';
+  process.env.MAIL_TEST_TO = '';
+  assert.equal(testRecipient(state), undefined);
+  process.env.MAIL_TEST_TO = admin.email;
+  assert.equal(testRecipient(state), undefined);
+  process.env.MAIL_TEST_TO = config.replyTo;
+  assert.equal(testRecipient(state), config.replyTo);
+  assert.notEqual(testRecipient(state), admin.email);
+  assert.equal(
+    testRecipient({ ...state, user: { email: vp.email } }),
+    undefined,
+  );
+  assert.equal(
+    testRecipient({ ...state, access: { ...admin, role: 'Disabled' } }),
+    undefined,
+  );
+  process.env.MAIL_UPDATES_ENABLED = 'true';
+  assert.equal(testRecipient(state), undefined);
+});
 
 void test('automatic email requires both switches, credentials, and live mode', () => {
   const d = meeting();

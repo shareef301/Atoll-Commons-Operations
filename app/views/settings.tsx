@@ -24,7 +24,7 @@ function UpdateDelivery(){
     ['Accepted by Resend',String(status.accepted)],['Needs attention',String(status.attention)]
   ]}/>
   <p className="quiet-note">Only people responsible for a record who still have access receive these notices. They must sign in to read the details. Provider acceptance does not confirm inbox delivery.</p>
-  {status.testTo&&<><p>Automatic notices and requested emails are paused. Only your owner address can receive this test.</p>
+  {status.testTo&&<><p>Automatic notices and requested emails are paused. The test goes only to the configured reply mailbox.</p>
    <Button disabled={tested} onClick={async()=>{await run({type:'owner_mail_test'});setTested(true)}}>
     {tested?'Test accepted by Resend':'Send a test to '+status.testTo}
    </Button></>}

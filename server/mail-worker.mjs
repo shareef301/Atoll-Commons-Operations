@@ -83,7 +83,7 @@ export async function sendOwnerTest(session,send=fetch){
  if(!to)throw new Error('Owner test unavailable.');
  const link=new URL('/open?kind=dashboard',process.env.APP_URL).href;
  const subject='Atoll Commons Operations · Email notification test';
- const detail='This is a test of email notifications for Atoll Commons Operations. Only the workspace owner received this test. No action is needed.';
+ const detail='This is a test of email notifications for Atoll Commons Operations. It was sent only to the general correspondence mailbox. No action is needed.';
  const payload={from:'Atoll Commons <'+process.env.MAIL_FROM+'>',to:[to],reply_to:process.env.MAIL_REPLY_TO,subject,
   text:detail+'\n\nOpen Operations: '+link,
   html:'<!doctype html><html><body style="background:#f3f6f5;color:#15332f;font:16px/1.5 Arial,sans-serif;padding:20px"><main style="max-width:560px;margin:auto;background:white;padding:28px;border-radius:10px"><p style="font-weight:bold;color:#14685d">Atoll Commons Operations</p><h1 style="font-size:22px">Email notification test</h1><p>'+escape(detail)+'</p><p><a href="'+escape(link)+'" style="display:inline-block;background:#14685d;color:white;padding:12px 18px;border-radius:6px">Open Operations</a></p></main></body></html>'};

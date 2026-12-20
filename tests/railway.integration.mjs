@@ -26,7 +26,7 @@ const capture=join(root,'resend.ndjson');
 async function start(withMail=false) {
   const options=['--import',join(source,'tests/mock-resend.mjs')];
   const notificationEnv={
-    STORAGE_BACKEND:'sqlite',MAIL_ENABLED:String(withMail),MAIL_UPDATES_ENABLED:String(withMail),
+    STORAGE_BACKEND:'sqlite',MAIL_ENABLED:String(withMail),MAIL_UPDATES_ENABLED:String(withMail),MAIL_TEST_TO:'help@example.test',
     RESEND_API_KEY:'test-placeholder',MAIL_FROM:'ops@example.test',MAIL_REPLY_TO:'help@example.test',TEST_OUTBOX:withMail?capture:capture+'.owner',
   };
   server=spawn(process.execPath,[...options,'scripts/start.mjs'],{cwd:app,env:{...process.env,...notificationEnv,NODE_ENV:'production',AUTH_MODE:'google',APP_URL:origin,DATA_DIR:data,OWNER_EMAIL:owner,GOOGLE_CLIENT_ID:'integration-test.apps.googleusercontent.com',GOOGLE_CLIENT_SECRET:'disposable-test-placeholder',PORT:String(port),HOST:'127.0.0.1',RAILWAY_ENVIRONMENT_ID:'test',RAILWAY_VOLUME_MOUNT_PATH:data},stdio:['ignore','pipe','pipe']});
@@ -98,7 +98,8 @@ try {
   // The child has only fixture mail settings and a stub that never sends traffic.
   await command({type:'owner_mail_test'},ownerActor,403);
   await command({type:'mode_switch',mode:'live'});
-  assert.equal(flow.state.permissions.updateMail.testTo,owner);
+  assert.equal(flow.state.permissions.updateMail.testTo,'help@example.test');
+  assert.notEqual(flow.state.permissions.updateMail.testTo,owner);
   assert.equal(flow.state.permissions.updateMail.pendingRequests,0);
   await command({type:'owner_mail_test'},peer,403);
   await command({type:'owner_mail_test',to:'not-authorized@example.test'},ownerActor,400);

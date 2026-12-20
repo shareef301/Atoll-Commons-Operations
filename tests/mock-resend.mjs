@@ -14,7 +14,7 @@ globalThis.fetch = async (input, init) => {
   const body = JSON.parse(init.body);
   const ownerTest = key.startsWith('atoll-owner-test-');
   assert.deepEqual(body.to, [
-    ownerTest ? 'integration-owner@example.test' : 'scoped-lead@example.test',
+    ownerTest ? 'help@example.test' : 'scoped-lead@example.test',
   ]);
   assert.equal(body.cc, undefined);
   assert.equal(body.bcc, undefined);

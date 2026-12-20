@@ -16,7 +16,7 @@ export async function POST(request:Request){try{checkOrigin(request);const s=awa
  checkRevision(s,c.revision);
  if(c.type==='owner_mail_test'){
   if(!testRecipient(s))throw new AppError('The owner email test is unavailable.',403);
-  if(Object.keys(c).some(k=>!['type','operationId','revision'].includes(k)))throw new AppError('The test uses only the configured owner address.');
+  if(Object.keys(c).some(k=>!['type','operationId','revision'].includes(k)))throw new AppError('The test uses only the configured reply mailbox.');
   try{await sendOwnerTest(s)}catch{throw new AppError('Acceptance is unconfirmed. Check Resend before trying again.',502)}
   return Response.json({...visible(s),message:'Resend accepted the owner test. Check the mailbox for delivery.'});
  }

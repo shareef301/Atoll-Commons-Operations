@@ -33,13 +33,14 @@ The existing [governance review and release controls](governance-rollout.md) rem
 
 ```dotenv
 APP_URL=https://ops.atollcommons.org
-MAIL_FROM=hello@atollcommons.org
+MAIL_FROM=notifications@atollcommons.org
 MAIL_REPLY_TO=hello@atollcommons.org
+MAIL_TEST_TO=hello@atollcommons.org
 MAIL_ENABLED=false
 MAIL_UPDATES_ENABLED=false
 ```
 
-Store the sending key in Railway as `RESEND_API_KEY` with both switches explicitly set to `false`. In the live workspace, sign in as the original system owner and open **Users & roles**. Review the queued counts and the address on the test button. When authorized, choose **Send a test** once. The server accepts only the signed-in owner matching `OWNER_EMAIL`. This test never processes queued notices. Check the result in Resend and the mailbox before extending use.
+Store the sending key in Railway as `RESEND_API_KEY` with both switches explicitly set to `false`. Sign in to the live workspace as the system owner and open **Users & roles**. Review the queued counts and the address on the test button. When authorized, choose **Send a test** once. The signed-in owner must match `OWNER_EMAIL`. The sole recipient is `MAIL_TEST_TO`, which must match `MAIL_REPLY_TO`. A general correspondence mailbox needs no login. The test never processes queued notices. Check Resend and the mailbox before extending use.
 
 After approval for wider delivery, set `MAIL_ENABLED=true` to start delivery for existing explicitly requested emails. Setting `MAIL_UPDATES_ENABLED=true` as well enables automatic notices on new changes in the live workspace. The test button is unavailable while either switch is on.
 

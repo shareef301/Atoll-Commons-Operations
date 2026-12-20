@@ -12,14 +12,17 @@ export function mailConfigured() {
   return process.env.MAIL_ENABLED === 'true' && transportReady();
 }
 
-// A setup test is a deliberate self-send by the original owner. Both delivery
-// switches must be explicitly off. No client-supplied recipient is accepted.
+// The workspace owner can test only the explicitly configured reply mailbox.
+// A shared mailbox never needs workspace access to receive this message.
 export function testRecipient(session) {
   const owner = process.env.OWNER_EMAIL?.trim().toLowerCase();
+  const mailbox = process.env.MAIL_TEST_TO?.trim().toLowerCase();
   if (
     process.env.MAIL_ENABLED !== 'false' ||
     process.env.MAIL_UPDATES_ENABLED !== 'false' ||
     !transportReady() ||
+    !validAddress(mailbox) ||
+    mailbox !== process.env.MAIL_REPLY_TO?.toLowerCase() ||
     !validAddress(owner)
   )
     return;
@@ -29,5 +32,5 @@ export function testRecipient(session) {
     session.access.email === owner &&
     session.user.email.toLowerCase() === owner
   )
-    return owner;
+    return mailbox;
 }
