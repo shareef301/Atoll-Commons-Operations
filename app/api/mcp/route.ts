@@ -1,7 +1,8 @@
 import {randomUUID} from 'node:crypto';
 import {sessionForUser,AppError,type Session} from '@/db/store';
 import {boundedRequest} from '@/server/http';
-import {runWorkspaceCommand,requestAttention} from '@/server/commands';
+import {runWorkspaceCommand,requestAttention,sendDirectMessage} from '@/server/commands';
+import {telegramEnabled} from '@/server/telegram';
 import {switchWorkspaceMode,assignMemberAccess} from '@/server/admin';
 import {verifyAccessToken,mcpEnabled,allowedMcpOrigin,issuer} from '@/server/oauth';
 import {handleMcp} from '@/server/mcp';
@@ -36,6 +37,7 @@ export async function POST(request:Request){
     const s=session as Session;
     return {message:action==='mode'?await switchWorkspaceMode(s,String(args.mode),grant.clientName):await assignMemberAccess(s,args,'mcp-'+randomUUID(),grant.clientName)};
    },
+   message:telegramEnabled()?(session,people,text)=>{if(!grant.scopes.includes('ops.write'))throw new AppError('This connection is read-only.',403);return sendDirectMessage(session as Session,people,text,'mcp-'+randomUUID(),grant.clientName);}:undefined,
    notify:(session,recordId,people)=>{if(!grant.scopes.includes('ops.write'))throw new AppError('This connection is read-only.',403);return requestAttention(session as Session,recordId,people,'mcp-'+randomUUID(),grant.clientName);},
    // Resolution steps act as the signed-in person; their audit entries name the connected app.
    resolutionAction:(session,action,id,args)=>{

@@ -1,12 +1,12 @@
 'use client';
 import {useRef} from 'react';
-import {ChevronsUpDown,KeyRound,Bot,Send,LogOut,UserCog} from 'lucide-react';
+import {ChevronsUpDown,KeyRound,Bot,Send,LogOut,UserCog,MessageSquare} from 'lucide-react';
 import {DropdownMenu,DropdownMenuTrigger,DropdownMenuContent,DropdownMenuItem,DropdownMenuSeparator,DropdownMenuGroup,DropdownMenuLabel} from '@/components/ui/dropdown-menu';
 
 const initials=(name:string)=>name.split(/[\s@._-]+/).filter(Boolean).slice(0,2).map(x=>x[0]!.toUpperCase()).join('')||'?';
 
 /** The signed-in person, with their own account settings and sign out in one menu. */
-export function ProfileMenu({name,email,role,passwordAccess,connectedApps,telegramAlerts,onUsers}:{name:string;email:string;role:string;passwordAccess:boolean;connectedApps:boolean;telegramAlerts:boolean;onUsers?:()=>void}){
+export function ProfileMenu({name,email,role,passwordAccess,connectedApps,telegramAlerts,onUsers,onMessage}:{name:string;email:string;role:string;passwordAccess:boolean;connectedApps:boolean;telegramAlerts:boolean;onUsers?:()=>void;onMessage?:()=>void}){
  const logout=useRef<HTMLFormElement>(null);
  return <div className="profile">
   <form ref={logout} action="/auth/logout" method="post" hidden/>
@@ -21,6 +21,7 @@ export function ProfileMenu({name,email,role,passwordAccess,connectedApps,telegr
     <DropdownMenuSeparator/>
     {onUsers&&<DropdownMenuItem onClick={onUsers}><UserCog size={15}/> Users & access</DropdownMenuItem>}
     {telegramAlerts&&<DropdownMenuItem onClick={()=>window.location.assign('/account/notifications')}><Send size={15}/> Telegram alerts</DropdownMenuItem>}
+    {onMessage&&<DropdownMenuItem onClick={onMessage}><MessageSquare size={15}/> Message people on Telegram</DropdownMenuItem>}
     {connectedApps&&<DropdownMenuItem onClick={()=>window.location.assign('/account/connections')}><Bot size={15}/> Connected apps</DropdownMenuItem>}
     {passwordAccess&&<DropdownMenuItem onClick={()=>window.location.assign('/account/password')}><KeyRound size={15}/> Set or reset password</DropdownMenuItem>}
     <DropdownMenuSeparator/>

@@ -22,8 +22,8 @@ export async function sessionForUser(user:SessionUser,{bootstrapOwner=true}={}):
  if(!access){if(!bootstrapOwner||email!==runtimeConfig().ownerEmail)throw new AppError('Your account has no workspace access.',403);await bootstrap(user,seedData());access=await membership(email) as Access|null;}
  if(!access)throw new AppError('Your workspace could not be opened.',503);
  if(access.role==='Disabled')throw new AppError('Your workspace access has been disabled.',403);
- const row=await workspace(access.workspace_id);if(!row)throw new AppError('Workspace not found.',404);
- const accessMembers=await members(access.workspace_id) as Access[];
+ // The record and the login list are independent: fetch them together.
+ const [row,accessMembers]=await Promise.all([workspace(access.workspace_id),members(access.workspace_id) as Promise<Access[]>]);if(!row)throw new AppError('Workspace not found.',404);
  const data=normalizeWorkspace(JSON.parse(row.data));
  return {workspaceId:access.workspace_id,revision:row.revision,data,access,user,members:accessMembers,auditHead:data.audit[0]?.id};
 }

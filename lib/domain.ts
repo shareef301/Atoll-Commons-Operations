@@ -24,11 +24,66 @@ const assigned=(d:WorkspaceData,a:Actor,person:string)=>d.mode==='sample'?owner(
 function hasProject(d:WorkspaceData,a:Actor,id:string){requireValue(compliance(a)||a.projects.includes(id),'You do not have access to this project.');return find(d.projects,id)}
 function find<T extends Entry>(arr:T[],id:string):T{const x=arr.find(x=>x.id===id);requireValue(x,'Record not found.');return x}
 function event(d:WorkspaceData,a:Actor,action:string,detail:string,recordId?:string):History{const e={id:uid(),at:now(),actor:a.name,action,detail,recordId};d.audit.unshift(e);return e}
+/** A second, later event on the linked claim, so the person who claimed hears about it. */
+function claimEvent(d:WorkspaceData,a:Actor,t:Entry,action:string){const r=t.claimId&&(d.claims||[]).find(x=>x.id===t.claimId);if(r)event(d,a,action,r.title,r.id);}
 function file(d:WorkspaceData,id:string,projectId?:string){const f=find(d.files,id);requireValue(!projectId||f.projectId===projectId,'Evidence must belong to this project.');return f}
 export function readiness(d:WorkspaceData,report:Entry){const year=Number(report.year);const tx=d.transactions.filter(t=>String(t.date).startsWith(String(year)));const acts=d.activities.filter(t=>String(t.date).startsWith(String(year)));const gaps:string[]=[];if(!report.narrative?.trim())gaps.push('Add the report narrative.');if(!tx.length&&!report.noneDeclared)gaps.push('Record finance activity or an explicit none declaration.');if(!acts.length&&!report.noneDeclared)gaps.push('Record activities or an explicit none declaration.');if(tx.some(t=>t.status!=='Reconciled'))gaps.push('Reconcile every transaction for the reporting year.');if(tx.some(t=>!t.evidence&&!t.fileId))gaps.push('Attach evidence to every transaction.');if(d.mode==='live'&&d.rules.some(r=>r.authority===report.authority&&r.status==='Needs review'))gaps.push('Review the applicable authority rules and deadline.');return gaps}
 function snapshot(d:WorkspaceData,r:Entry){const yr=String(r.year);return {organization:d.organization,report:{id:r.id,title:r.title,year:r.year,version:r.version,narrative:r.narrative,due:r.due,authority:r.authority},approvals:r.approvals,membership:{active:d.members.filter(m=>m.status==='Active').length,joined:d.members.filter(m=>String(m.joined).startsWith(yr)).length},activities:d.activities.filter(x=>String(x.date).startsWith(yr)),transactions:d.transactions.filter(x=>String(x.date).startsWith(yr)),donations:d.donations.filter(x=>String(x.date).startsWith(yr)),assets:d.assets,acceptedResults:d.milestones.filter(m=>m.status==='Accepted'&&m.acceptedAt?.startsWith(yr)).map(m=>({id:m.id,projectId:m.projectId,title:m.title,result:m.result,version:m.version,evidence:m.evidence,fileId:m.fileId,submittedAt:m.submittedAt,acceptedAt:m.acceptedAt})),meetings:d.meetings.filter(m=>m.status==='Finalized'&&String(m.date).startsWith(yr)),noneDeclared:!!r.noneDeclared}}
+const CLAIM_COMMANDS=['claim_submit','claim_withdraw','claim_review'];
+const ownClaim=(r:Entry,a:Actor)=>String(r.claimantEmail||'').toLowerCase()===a.email.toLowerCase();
+/**
+ * Expense claims: anyone with a login asks to be paid back for something they
+ * bought for the organization. Only finance roles decide, never on their own
+ * claim. Approval creates the one expense that is counted; until then a claim
+ * is not part of the books.
+ */
+function applyClaimCommand(d:WorkspaceData,c:any,a:Actor):{message:string;id?:string}|undefined{
+ if(!CLAIM_COMMANDS.includes(c.type))return;
+ requireValue(a.role!=='Disabled','Your access is disabled.');
+ d.claims??=[];
+ if(c.type==='claim_submit'){
+  const amount=positive(c.amount,'Amount');requireValue(amount>0,'Amount must be more than zero.');
+  const day=date(c.date,'Date paid');requireValue(day<=now().slice(0,10),'The date paid cannot be in the future.');
+  let receipt:Entry|undefined;
+  if(c.fileId){receipt=file(d,c.fileId);requireValue(receipt.scope==='claim'&&String(receipt.owner||'').toLowerCase()===a.email.toLowerCase(),'Attach a receipt you uploaded for this claim.');}
+  const noReceipt=text(c.noReceiptReason,500);requireValue(receipt||noReceipt,'Attach the receipt, or say why there is none.');
+  const r:Entry={id:uid(),title:required(c.title,'What it was for',250),date:day,amount,category:text(c.category,100)||'General',note:text(c.note,2000),
+   fileId:receipt?.id||null,receipt:receipt?.title||'',noReceiptReason:receipt?'':noReceipt,
+   claimant:a.name.replace(/ \(via [^)]*\)$/,''),claimantEmail:a.email.toLowerCase(),status:'Submitted',submittedAt:now()};
+  d.claims.push(r);event(d,a,'Expense claim submitted',r.title,r.id);
+  return {message:'Claim submitted. The Treasurer will review it.',id:r.id};
+ }
+ const r=find(d.claims,c.id);
+ if(c.type==='claim_withdraw'){
+  requireValue(ownClaim(r,a),'Only the person who made this claim can withdraw it.');
+  requireValue(r.status==='Submitted','Only a claim that is still waiting for review can be withdrawn.');
+  r.status='Withdrawn';r.decidedAt=now();r.decisionNote=text(c.reason,1000);
+  event(d,a,'Expense claim withdrawn',r.title,r.id);return {message:'Claim withdrawn.'};
+ }
+ requireValue(finance(a),'Only the Treasurer or a full-access role can review expense claims.');
+ requireValue(r.status==='Submitted','This claim has already been decided.');
+ requireValue(!ownClaim(r,a),'Someone else must review your own claim.');
+ if(c.action==='approve'){
+  const amount=c.amount===undefined||c.amount===''||c.amount===null?r.amount:positive(c.amount,'Approved amount');
+  requireValue(amount>0&&amount<=r.amount,'The approved amount must be more than zero and no more than the amount claimed.');
+  const note=text(c.note,1000);requireValue(amount===r.amount||note,'Say why less than the claimed amount is approved.');
+  const projectId=text(c.projectId,100);if(projectId)find(d.projects,projectId);
+  const t:Entry={id:uid(),title:r.title,date:r.date,type:'Expense',amount,category:text(c.category,100)||r.category,projectId,status:'Needs receipt',
+   paidBy:r.claimant,payerEmail:r.claimantEmail,reimbursement:'To reimburse',claimId:r.id,...(r.fileId?{fileId:r.fileId,evidence:r.receipt}:{})};
+  d.transactions.push(t);
+  Object.assign(r,{status:'Approved',approvedAmount:amount,transactionId:t.id,decidedAt:now(),decidedBy:a.name,decisionNote:note});
+  event(d,a,'Expense claim approved',r.title+' · '+r.claimant+' · '+amount+' MVR',r.id);
+  return {message:'Claim approved. '+r.claimant+' is now owed '+amount+' MVR.',id:t.id};
+ }
+ if(c.action==='reject'){
+  Object.assign(r,{status:'Rejected',decidedAt:now(),decidedBy:a.name,decisionNote:required(c.reason,'Reason',1000)});
+  event(d,a,'Expense claim rejected',r.title+' · '+r.decisionNote,r.id);return {message:'Claim not approved. '+r.claimant+' can see the reason.'};
+ }
+ throw new Error('Choose approve or reject.');
+}
 export function applyCommand(d:WorkspaceData,c:any,a:Actor):{message:string;id?:string}{
  requireValue(c&&typeof c.type==='string','Choose an action.');
+ const claimResult=applyClaimCommand(d,c,a);if(claimResult)return claimResult;
  requireValue(!['General member','Disabled'].includes(a.role),'This account can only read approved member updates.');
  const governanceResult=applyGovernanceCommand(d,c,a);if(governanceResult)return governanceResult;
  const resolutionResult=applyResolutionCommand(d,c,a,a.signerDirectory||[]);if(resolutionResult)return resolutionResult;
@@ -135,18 +190,19 @@ export function applyCommand(d:WorkspaceData,c:any,a:Actor):{message:string;id?:
    t.reimbursedAt=date(c.date,'Reimbursement date');t.reimbursementRef=required(c.reference,'Payment method and reference',250);
    if(c.fileId){const f=file(d,c.fileId);t.reimbursementFileId=f.id;}
    t.reimbursement='Reimbursed';event(d,a,'Reimbursement recorded',t.paidBy+' · '+t.amount+' MVR · '+t.reimbursementRef,t.id);
+   claimEvent(d,a,t,'Expense claim reimbursed');
    return {message:'Reimbursement to '+t.paidBy+' recorded.'};
   }
   if(c.action==='not_reimbursable'){
    requireValue(t.reimbursement==='To reimburse','Only an expense awaiting reimbursement can be marked not reimbursable.');
    const reason=required(c.reason,'Reason',1000);t.reimbursement='Not reimbursable';t.reimbursementNote=reason;
-   event(d,a,'Marked not reimbursable',t.paidBy+' · '+reason,t.id);return {message:'Marked as not reimbursable.'};
+   event(d,a,'Marked not reimbursable',t.paidBy+' · '+reason,t.id);claimEvent(d,a,t,'Expense claim marked not reimbursable');return {message:'Marked as not reimbursable.'};
   }
   if(c.action==='reopen'){
    requireValue(['Not reimbursable','Reimbursed'].includes(t.reimbursement),'This expense is already awaiting reimbursement.');
    const reason=required(c.reason,'Reason',1000);const was=t.reimbursement;
    Object.assign(t,{reimbursement:'To reimburse',reimbursedAt:null,reimbursementRef:'',reimbursementFileId:null,reimbursementNote:reason});
-   event(d,a,'Reimbursement reopened','Was '+was.toLowerCase()+' · '+reason,t.id);return {message:'Marked as awaiting reimbursement again.'};
+   event(d,a,'Reimbursement reopened','Was '+was.toLowerCase()+' · '+reason,t.id);claimEvent(d,a,t,'Expense claim awaiting reimbursement again');return {message:'Marked as awaiting reimbursement again.'};
   }
   throw new Error('Choose paid, not_reimbursable or reopen.');
  }

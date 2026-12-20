@@ -93,6 +93,12 @@ export async function sendTelegramTest(workspaceId:string,email:string,send:Send
 
 // ---------- the bot ----------
 const escape=(value:string|number|undefined)=>String(value??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]!));
+/** A person-to-person message. Replies are not relayed, so the message says who to answer. */
+export function directMessage(sender:string,text:string,origin=String(process.env.APP_URL||'')){
+ const url=origin?new URL(origin).origin:'';const secure=url.startsWith('https://');
+ return {text:'<b>Message from '+escape(sender)+'</b>\n\n'+escape(text)+'\n\n<i>Sent through Atoll Commons. Replies here are not passed on: answer '+escape(sender)+' directly.</i>',parse_mode:'HTML',link_preview_options:{is_disabled:true},
+  ...(secure?{reply_markup:{inline_keyboard:[[{text:'Open Atoll Commons',url}]]}}:{})};
+}
 export function alertMessage(alert:Alert,origin:string){
  const url=origin+'/open?kind='+alert.kind+(alert.id?'&id='+encodeURIComponent(alert.id):'');
  const secure=url.startsWith('https://');
@@ -120,7 +126,7 @@ export async function handleTelegramUpdate(update:any,{workspaceId,send=fetch,st
    if(!link||!(Date.parse(link.codeExpires||'')>Date.now()))return null;
    Object.assign(link,{chatId,username:String(message.from?.username||'').slice(0,64),firstName:String(message.from?.first_name||'').slice(0,64),status:'Active',note:'',linkedAt:now(),updatedAt:now()});
    delete link.codeHash;delete link.codeExpires;
-   const waiting=alertsFor(d,link);link.sent=waiting.map(a=>a.key); // only new requests are pushed
+   const waiting=alertsFor(d,link,new Date(),access);link.sent=waiting.map(a=>a.key); // only new requests are pushed
    return {email:link.email,waiting:waiting.length};
   },store);
   if(!result)return reply('This link has expired or was already used. Open Telegram alerts in Atoll Commons and tap Connect Telegram again.');
@@ -147,7 +153,7 @@ export async function deliverTelegram(workspaceId:string,{send=fetch,store={},or
   if(d.mode!=='live')return out;
   for(const link of d.telegramLinks){
    if(!allowed(link))continue;
-   const alerts=alertsFor(d,link,at);const keys=new Set(alerts.map(a=>a.key));
+   const alerts=alertsFor(d,link,at,directory.get(link.email));const keys=new Set(alerts.map(a=>a.key));
    const sent=(link.sent||[]).filter((k:string)=>keys.has(k)); // forget alerts that are no longer pending
    const fresh=alerts.filter(a=>!sent.includes(a.key)).slice(0,PER_TICK);
    link.sent=[...sent,...fresh.map(a=>a.key)];

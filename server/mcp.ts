@@ -16,6 +16,8 @@ export type McpContext={
  resolutionAction:(session:AccessSession,action:ResolutionAction,id:string,args:Record<string,unknown>)=>Promise<{message:string}>;
  /** Asks named workspace users to look at a record (email update, and Telegram for those who turned it on). */
  notify:(session:AccessSession,recordId:string,people:string[])=>Promise<{message:string;notified:unknown[];skipped:unknown[]}>;
+ /** Sends a written Telegram message to workspace users who connected Telegram. Optional: absent when Telegram is off. */
+ message?:(session:AccessSession,people:string[],text:string)=>Promise<{message:string;sent:string[];skipped:unknown[]}>;
  /** Owner administration: access assignments and switching sample/organization records. */
  admin:(session:AccessSession,action:'access'|'mode',args:Record<string,unknown>)=>Promise<{message:string}>;
  scopes:string[];origin:string;clientName:string;
@@ -26,7 +28,7 @@ type Tool={name:string;title:string;description:string;inputSchema:Json;annotati
 type View=ReturnType<typeof projectWorkspace>;
 
 class ToolError extends Error{}
-const COLLECTIONS=['projects','milestones','activities','obligations','meetings','members','committee','transactions','donations','assets','reports','submissions','files','rules','cases','decisions','communications','resolutions','letterheads','committees','duesAccounts','duesPayments'] as const;
+const COLLECTIONS=['projects','milestones','activities','obligations','meetings','members','committee','transactions','donations','assets','reports','submissions','files','rules','cases','decisions','communications','resolutions','letterheads','committees','duesAccounts','duesPayments','claims'] as const;
 const SUMMARY_KEYS=['id','title','status','number','code','projectId','owner','reviewer','due','reviewDue','date','type','amount','authority','year','version','kind','body','category','sentAt','completedAt','publishedAt','person','end'];
 const MAX_TEXT=60000;
 
@@ -43,7 +45,7 @@ function link(origin:string,collection:string,r:Entry){
  const hash=collection==='projects'?'project/'+r.id:collection==='milestones'?'project/'+r.projectId+'?view='+(r.status==='Accepted'?'completed':'active')+'&milestone='+r.id:
   collection==='reports'?'report/'+r.id:['decisions','communications','resolutions'].includes(collection)?collection+'?id='+r.id:
   collection==='letterheads'?'resolutions?tab=letterheads':['transactions','donations','assets'].includes(collection)?'finance':['obligations','submissions'].includes(collection)?'compliance':
-  ['duesAccounts','duesPayments'].includes(collection)?'dues':collection==='activities'?'activities':collection==='rules'?'settings?tab=rules':'governance';
+  ['duesAccounts','duesPayments'].includes(collection)?'dues':collection==='claims'?'claims':collection==='activities'?'activities':collection==='rules'?'settings?tab=rules':'governance';
  return origin+'/#'+hash;
 }
 function rows(view:View,collection:string):Entry[]{
@@ -72,6 +74,9 @@ const ACTION_GUIDE:Record<string,string>={
  member_details:'{id (member), values {title, email, phone, address, occupation, reviewNotes, reason}}.',
  meeting:'{id, present, minutes, resolution, election, confirm}: finalizes a meeting.',
  reconcile:'{id (transaction), fileId}.',
+ claim_submit:'{title, date (YYYY-MM-DD, when you paid), amount (MVR), category, note, fileId (a receipt uploaded in the app) or noReceiptReason}. Anyone with a login; the claim is for the signed-in person.',
+ claim_withdraw:'{id (claim), reason}. Only your own claim, while it is still Submitted.',
+ claim_review:'{id (claim), action}. action: approve {amount (optional, up to the amount claimed; a lower amount needs note), category, projectId, note}; reject {reason}. Treasurer and full-access roles; never your own claim.',
  reimbursement:'{id (expense transaction), action}. action: paid {date, reference (how it was paid), fileId}; not_reimbursable {reason}; reopen {reason}. Only for expenses a person paid.',
  report:'{id, action}. action: save {narrative, noneDeclared}, validate, approve {gate}, lock, revise {reason}.',
  organization:'{values {name, dhivehi, registration, registeredAt, mira, address}}.',
@@ -95,7 +100,7 @@ const ACTION_GUIDE:Record<string,string>={
  committee_group_archive:'{id}.',
  letterhead_archive:'{id}.',
 };
-const WORKSPACE_ACTIONS=['create','project','milestone','record_status','checklist','attach_evidence','response','case','resolve_case','meeting','member_details','reconcile','report','submission','deadline_decision','complete_internal','organization','rule','decision_save','decision_open','decision_respond','decision_close','decision_finalize','communication_save','communication_review','communication_request_review','communication_publish','governance_policy','dues_account','dues_account_correct','dues_payment','dues_reverse','dues_note','committee_group_save','committee_group_archive','letterhead_archive','resolution_supersede','reimbursement'] as const;
+const WORKSPACE_ACTIONS=['create','project','milestone','record_status','checklist','attach_evidence','response','case','resolve_case','meeting','member_details','reconcile','report','submission','deadline_decision','complete_internal','organization','rule','decision_save','decision_open','decision_respond','decision_close','decision_finalize','communication_save','communication_review','communication_request_review','communication_publish','governance_policy','dues_account','dues_account_correct','dues_payment','dues_reverse','dues_note','committee_group_save','committee_group_archive','letterhead_archive','resolution_supersede','reimbursement','claim_submit','claim_withdraw','claim_review'] as const;
 const collectionEnum={type:'string',enum:[...COLLECTIONS],description:'Record type'};
 const readOnly={readOnlyHint:true,destructiveHint:false,openWorldHint:false};
 
@@ -201,6 +206,16 @@ const tools:Tool[]=[
    if(!Array.isArray(args.people))throw new ToolError('List the people to notify.');
    return ctx.notify(session,str(args.recordId,'Record id',100),args.people.map(String));
   }},
+ {name:'send_telegram_message',title:'Send a Telegram message to people',write:true,
+  description:'Sends a message written by the signed-in person straight to the Telegram of named workspace users. Only people who connected Telegram in the app receive it; the result lists who did not and why. Up to 20 people and 1500 characters; replies are not passed back. The text is kept in the workspace audit log. Show the user the exact message and recipients and get their confirmation before calling.',
+  inputSchema:{type:'object',properties:{people:{type:'array',items:{type:'string'},minItems:1,maxItems:20,description:'Emails or exact full names of workspace users'},message:{type:'string',maxLength:1500}},required:['people','message'],additionalProperties:false},
+  annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:false,openWorldHint:true},
+  available:view=>!['General member','Disabled','External signatory'].includes(view.user.role),
+  run:async(args,_view,ctx,session)=>{
+   if(!ctx.message)throw new ToolError('Telegram is not set up for this workspace.');
+   if(!Array.isArray(args.people))throw new ToolError('List the people to message.');
+   return ctx.message(session,args.people.map(String),str(args.message,'Message',1500));
+  }},
  {name:'workspace_action',title:'Run a workspace action',write:true,
   description:'Runs any other action the signed-in person may take in the app, with the same rules and audit trail. Read the record first (get_record) to learn its fields, then pass the action type and its fields. Types: '+WORKSPACE_ACTIONS.join(', ')+'. Examples: {"type":"record_status","collection":"milestones","id":"…","status":"Submitted for review"}, {"type":"decision_respond","id":"…","choice":"Agree","comment":"…"}, {"type":"communication_save","title":"…","body":"…","category":"…"}, {"type":"create","collection":"activities","values":{…}}. Confirm anything consequential with the user first. Use describe_action for the fields of each type. To add users or change access use manage_user_access; to switch workspaces use switch_workspace.',
   inputSchema:{type:'object',properties:{type:{type:'string',enum:[...WORKSPACE_ACTIONS]}},required:['type'],additionalProperties:true},
@@ -226,6 +241,18 @@ const tools:Tool[]=[
   inputSchema:{type:'object',properties:{mode:{type:'string',enum:['live','sample'],description:'live = organization records'},confirm:{type:'boolean',description:'Must be true'}},required:['mode','confirm'],additionalProperties:false},
   annotations:{readOnlyHint:false,destructiveHint:true,idempotentHint:true,openWorldHint:false},available:view=>view.user.role==='System owner',
   run:async(args,_view,ctx,session)=>{if(args.confirm!==true)throw new ToolError('Ask the user to confirm switching the whole workspace, then call again with confirm true.');return ctx.admin(session,'mode',{mode:args.mode});}},
+ {name:'submit_expense_claim',title:'Claim back money you spent',write:true,
+  description:'Submits an expense claim for the signed-in person: something they paid for the organization out of their own pocket and want reimbursed. The Treasurer reviews it in the app; approval records the expense and what is owed. Receipts cannot be uploaded through this connector: give noReceiptReason (for example "receipt to follow; will upload in the app") or the fileId of a receipt already uploaded for a claim.',
+  inputSchema:{type:'object',properties:{title:{type:'string',description:'What it was for'},date:{type:'string',description:'YYYY-MM-DD, when you paid'},amount:{type:'number',exclusiveMinimum:0,description:'MVR'},category:{type:'string'},note:{type:'string'},
+   fileId:{type:'string'},noReceiptReason:{type:'string'}},required:['title','date','amount'],additionalProperties:false},
+  annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:false,openWorldHint:false},
+  available:view=>!['Disabled','External signatory'].includes(view.user.role),
+  run:async(args,_view,ctx,session)=>{const result=await ctx.runCommand(session,{...args,type:'claim_submit'});return {id:result.id,message:result.message,open:ctx.origin+'/#claims'};}},
+ {name:'review_expense_claim',title:'Approve or reject an expense claim',write:true,
+  description:'Approves or rejects a submitted expense claim (list_records collection "claims"). Approving records the expense as owed to the claimant; pay them later with workspace_action {type:"reimbursement", action:"paid"} on the returned transaction id. Treasurer and full-access roles; nobody reviews their own claim. Confirm with the user before calling.',
+  inputSchema:{type:'object',properties:{id:{type:'string',description:'Claim id'},action:{type:'string',enum:['approve','reject']},amount:{type:'number',description:'Approve less than claimed (needs note)'},category:{type:'string'},projectId:{type:'string'},note:{type:'string'},reason:{type:'string',description:'Required to reject'}},required:['id','action'],additionalProperties:false},
+  annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:false,openWorldHint:false},available:view=>!!view.permissions.finance,
+  run:async(args,_view,ctx,session)=>{const result=await ctx.runCommand(session,{...args,type:'claim_review'});return {message:result.message,...(result.id?{transactionId:result.id}:{})};}},
  {name:'log_expense',title:'Log an expense',write:true,
   description:'Records an expense: what it was for, the amount in MVR, who paid (the organization, or a named person out of their own pocket) and, if a person paid, whether the organization owes them a reimbursement. Treasurer and full-access roles only. To pay someone back later use workspace_action {type:"reimbursement", action:"paid"}.',
   inputSchema:{type:'object',properties:{title:{type:'string',description:'What it was for'},date:{type:'string',description:'YYYY-MM-DD'},amount:{type:'number',minimum:0},category:{type:'string'},

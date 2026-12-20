@@ -335,3 +335,37 @@
 .resolution-row-meta>*{white-space:nowrap}
 .resolution-row-meta span:before{margin:0 10px}
 @media(max-width:600px){.resolution-row-meta{display:grid;gap:3px}.resolution-row-meta span:before{content:none}}
+/* Date picker: matches the other form inputs instead of the browser's own picker. */
+.date-trigger{display:flex;align-items:center;gap:10px;width:100%;height:45px;border:1px solid #3c5d6f;background:#102a3b;border-radius:5px;color:#e1edf1;padding:0 12px;font:inherit;font-size:15px;text-align:left;cursor:pointer;transition:border-color .15s,background-color .15s}
+.date-trigger>svg{color:#8fc8bd;flex-shrink:0}.date-trigger.empty{color:#7f9dac}.date-trigger:hover{border-color:#5b8394}
+.date-trigger:focus-visible,.date-trigger[data-popup-open]{outline:none;border-color:#63cfbd;box-shadow:0 0 0 3px rgba(99,207,189,.18)}
+.date-popover{width:auto!important;padding:12px!important;background:#163041!important;border:1px solid #38596a;border-radius:10px!important;box-shadow:0 18px 40px rgba(0,0,0,.45)!important}
+.date-popover .rdp-root{--cell-size:38px;padding:0}
+.date-popover [data-slot=calendar]{background:transparent}
+.date-popover .rdp-weekday{color:#86a7b6;font-size:12px;font-weight:500}
+.date-popover .rdp-day button{color:#d6e6ec;font-size:14px;border-radius:7px}
+.date-popover .rdp-day button:hover{background:#21485a}
+.date-popover .rdp-outside button{color:#5f7f8e}
+.date-popover .rdp-today:not(.rdp-selected) button{box-shadow:inset 0 0 0 1px #63cfbd;color:#9ee6d7}
+.date-popover .rdp-selected button,.date-popover [data-selected-single=true]{background:#63cfbd!important;color:#092d2a!important;font-weight:600}
+.date-popover .rdp-dropdowns{font-size:14px;color:#e1edf1;gap:6px}
+.date-popover .rdp-dropdown_root{border:1px solid #3c5d6f;border-radius:6px;background:#102a3b}
+.date-popover .rdp-dropdown{background:#102a3b;color:#e1edf1}
+.date-popover-actions{display:flex;justify-content:space-between;align-items:center;border-top:1px solid #2f5061;margin-top:6px;padding-top:8px}
+.date-popover-actions .text-link{margin:0;font-size:13px}
+/* Reporting year picker */
+.year-select{display:inline-flex!important;align-items:center;gap:8px;height:36px!important;padding:0 12px!important;border:1px solid #2f4d5e!important;border-radius:7px!important;background:#12293a!important;color:#d6e6ec}
+.year-select>svg:first-child{color:#8fc8bd}.year-select:hover{border-color:#4d7586!important}
+.year-popup{min-width:170px!important;width:170px!important;padding:6px!important;background:#163041!important;border:1px solid #38596a}
+.year-popup-label{font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:#86a7b6;padding:6px 8px 8px}
+.year-popup [data-slot=select-item]{height:36px;font-size:14px;border-radius:6px}
+/* Telegram direct message */
+.message-people-head{display:flex;align-items:center;gap:12px}.message-people-head .text-link{margin:0 0 0 auto}
+.message-search{width:100%;margin:12px 0 4px}
+.message-people{display:flex;flex-direction:column;max-height:260px;overflow-y:auto;border:1px solid #2f4d5e;border-radius:8px;margin:12px 0 18px}
+.message-person{display:flex;align-items:center;gap:12px;padding:11px 14px;border-bottom:1px solid #24414f;cursor:pointer}
+.message-person:last-child{border-bottom:0}.message-person:hover{background:#183747}
+.message-person>span{flex:1;min-width:0}.message-person b{display:block;font-size:14px;font-weight:500;color:#e1edf1}.message-person small{font-size:12px;color:#86a7b6}
+.message-person em{font-style:normal;font-size:11px;padding:3px 8px;border-radius:99px;background:#20384a;color:#86a7b6;white-space:nowrap}
+.message-person em.on{background:#1d4a45;color:#9ee6d7}.message-person.off{cursor:default}.message-person.off b{color:#9ab3c0}
+.message-person>[data-slot=checkbox],.message-person>button{flex:0 0 18px;width:18px!important;height:18px!important}

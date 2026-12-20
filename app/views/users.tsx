@@ -1,6 +1,6 @@
 'use client';
 import {useMemo,useState} from 'react';
-import {Plus,Search,PenLine,UserX,UserCheck,ShieldCheck,LockKeyhole,Users,KeyRound,Crown} from 'lucide-react';
+import {Plus,Search,PenLine,UserX,UserCheck,ShieldCheck,LockKeyhole,Users,KeyRound,Crown,MessageSquare} from 'lucide-react';
 import {useApp,PageTitle,Button,Notice,EmptyState,f} from '../ui';
 import type {WorkspaceData} from '@/lib/model';
 
@@ -39,7 +39,7 @@ export function accessFields(data:WorkspaceData,editing=false){
 }
 
 export function UsersAccess(){
- const {data,members,user,permissions,form,run}=useApp();
+ const {data,members,user,permissions,form,run,message}=useApp();
  const [query,setQuery]=useState('');const [role,setRole]=useState('');
  const canManage=!!permissions.admin;
  const logins=(members as Login[]).map(m=>({...m,email:String(m.email).toLowerCase()}));
@@ -65,7 +65,7 @@ export function UsersAccess(){
    onSubmit:()=>run({type:'member_access',values:{name:m.name,email:m.email,role:'Disabled',projects:[]}})});
  }
  return <>
-  <PageTitle eyebrow="ADMINISTRATION" title="Users & access" description="Everyone who can sign in, their role, and what they can see." action={canManage?<Button primary onClick={()=>edit()}><Plus size={16}/> Add user</Button>:undefined}/>
+  <PageTitle eyebrow="ADMINISTRATION" title="Users & access" description="Everyone who can sign in, their role, and what they can see." action={<div className="heading-actions">{message&&<Button onClick={()=>message()}><MessageSquare size={16}/> Message people</Button>}{canManage&&<Button primary onClick={()=>edit()}><Plus size={16}/> Add user</Button>}</div>}/>
   <div className="user-stats">{[[Users,'Active logins',counts.active],[Crown,'Administrators',counts.admins],[ShieldCheck,'ExCo members',counts.exco],[UserX,'Disabled',counts.disabled]].map(([Icon,label,value]:any)=><div className="user-stat" key={label}><Icon size={18}/><div><b>{value}</b><small>{label}</small></div></div>)}</div>
   <div className="user-toolbar">
    <label className="user-search"><Search size={16}/><input type="search" placeholder="Search by name or email" aria-label="Search users" value={query} onChange={e=>setQuery(e.target.value)}/></label>
@@ -77,9 +77,10 @@ export function UsersAccess(){
     <span className={'user-avatar '+roleTone(m.role)}>{initials(m.name||m.email)}</span>
     <div className="user-main"><b>{m.name||m.email}{self&&<em>You</em>}</b><small>{m.email}</small></div>
     <div className="user-role"><span className={'role-badge '+roleTone(m.role)}>{m.role}</span><small>{scopeOf(m)}{m.governance?<span className="user-flag"><KeyRound size={12}/> Governance authority</span>:null}</small></div>
-    {canManage&&<div className="user-actions">
-     <button className="text-link" onClick={()=>edit(m)}><PenLine size={14}/> Edit</button>
-     {!self&&(m.role==='Disabled'?<button className="text-link" onClick={()=>setDisabled(m,false)}><UserCheck size={14}/> Re-enable</button>:<button className="text-link danger" onClick={()=>setDisabled(m,true)}><UserX size={14}/> Disable</button>)}
+    {(canManage||message)&&<div className="user-actions">
+     {message&&!self&&m.role!=='Disabled'&&<button className="text-link" onClick={()=>message([m.email])}><MessageSquare size={14}/> Message</button>}
+     {canManage&&<button className="text-link" onClick={()=>edit(m)}><PenLine size={14}/> Edit</button>}
+     {canManage&&!self&&(m.role==='Disabled'?<button className="text-link" onClick={()=>setDisabled(m,false)}><UserCheck size={14}/> Re-enable</button>:<button className="text-link danger" onClick={()=>setDisabled(m,true)}><UserX size={14}/> Disable</button>)}
     </div>}
    </div>;})}
    {!shown.length&&<EmptyState title={logins.length?'No one matches this search':'No users yet'} description={logins.length?undefined:'Add the people who should sign in.'}/>}

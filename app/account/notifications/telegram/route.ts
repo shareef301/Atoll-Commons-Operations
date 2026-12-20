@@ -1,6 +1,7 @@
 import {session,AppError} from '@/db/store';
 import {sameOrigin} from '@/server/sessions.mjs';
 import {runtimeConfig} from '@/server/config.mjs';
+import {ALERT_CATEGORIES} from '@/lib/notifications';
 import {telegramEnabled,startTelegramLink,updateTelegramLink,sendTelegramTest} from '@/server/telegram';
 export const dynamic='force-dynamic';
 
@@ -18,7 +19,7 @@ export async function POST(request:Request){
   }
   if(action==='test')return back(await sendTelegramTest(s.workspaceId,email));
   if(['pause','resume','disconnect'].includes(action))return back(await updateTelegramLink(s.workspaceId,email,action));
-  if(action==='categories'){const on=new Set(form.getAll('on').filter((x):x is string=>typeof x==='string'));return back(await updateTelegramLink(s.workspaceId,email,'categories',['signatures','decisions','reviews','outcomes'].filter(c=>!on.has(c))));}
+  if(action==='categories'){const on=new Set(form.getAll('on').filter((x):x is string=>typeof x==='string'));return back(await updateTelegramLink(s.workspaceId,email,'categories',ALERT_CATEGORIES.map(c=>c.id).filter(c=>!on.has(c))));}
   return back('Choose an action.',true);
  }catch(error){
   console.error('Telegram setting failed:',(error as any)?.description||(error as Error)?.message);
