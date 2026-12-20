@@ -1,4 +1,4 @@
-import { Leaf, LockKeyhole } from 'lucide-react';
+import { LockKeyhole } from 'lucide-react';
 import { redirect } from 'next/navigation';
 import { getUser } from '../auth';
 import { runtimeConfig } from '@/server/config.mjs';
@@ -23,8 +23,7 @@ export default async function SignIn({ searchParams }: { searchParams: Promise<{
   const local = !runtimeConfig().production && process.env.AUTH_MODE === 'development';
   const supabase = process.env.AUTH_MODE === 'supabase';
   return <main className="signin-page"><section className="signin-card">
-    <span className="brand-symbol"><Leaf size={28} /></span>
-    <p className="eyebrow">ATOLL COMMONS</p>
+    <img className="organization-logo" src="/atoll-commons-logo.svg" alt="Atoll Commons" width="312" height="72" />
     <h1>Operations</h1>
     <p className="subtitle">Sign in to your organization’s workspace.</p>
     {error && <p className="form-error" role="alert">{signInError(error)}</p>}

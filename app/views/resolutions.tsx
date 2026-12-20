@@ -8,6 +8,9 @@ import {governingBodies,passageKinds,letterheadLayouts,defaultMargins,unsupporte
 import {emailAddress} from '@/lib/governance';
 import {formatDate,formatTime,type Entry,type WorkspaceData} from '@/lib/model';
 import {ResolutionPaper} from './resolution-paper';
+import {PdfPages} from './pdf-pages';
+/** The PDF to show: the draft preview, the exact sent document, or the signed copy once complete. */
+const documentSrc=(r:Entry)=>r.status==='Draft'?'/api/resolutions/'+r.id+'/preview?v='+r.version:r.finalFileId?'/api/files/'+r.finalFileId:'/api/files/'+r.documentFileId;
 import {SignatureForm,type SavedSignature} from './signature-form';
 
 const signedCount=(r:Entry)=>r.signers.filter((s:any)=>s.status==='Signed').length;
@@ -90,7 +93,7 @@ function ResolutionSheet({record:r,onEdit,onClose}:{record?:Entry;onEdit:(r:Entr
    <div className="signer-item-actions"><Status value={s.status}/>{manager&&r.status==='Out for signature'&&due.includes(s)&&<button className="text-link" onClick={()=>request('/api/resolutions/'+r.id,{action:'resend',signerId:s.id})}><RotateCw size={13}/> {s.kind==='external'?'Resend link':'Remind'}</button>}{manager&&r.status==='Out for signature'&&s.status==='Pending'&&<button className="text-link" onClick={()=>setReplacing(s)}><Repeat size={13}/> Change</button>}</div>
   </div>)}</div>
   {r.replacedSigners?.length>0&&<p className="metadata replaced-signers">Replaced before signing: {r.replacedSigners.map((x:any)=>x.name+' ('+x.office+')').join(', ')}. See the audit trail for reasons.</p>}
-  <ResolutionPaper r={r} orgName={data.organization.name} registration={data.organization.registration} meetingTitle={meeting?.title} meetingDate={meeting?.date}/>
+  <PdfPages key={documentSrc(r)} src={documentSrc(r)} title={r.number+' '+r.title} fallback={<ResolutionPaper r={r} orgName={data.organization.name} registration={data.organization.registration} meetingTitle={meeting?.title} meetingDate={meeting?.date}/>}/>
   {(r.documentFileId||r.finalFileId)&&<section className="spaced"><h2>Documents</h2>
    {r.finalFileId&&<><FileLink id={r.finalFileId} label="Signed resolution with certificate (PDF)"/><p className="metadata hash">SHA-256 {r.finalSha256}</p></>}
    {r.documentFileId&&<><FileLink id={r.documentFileId} label="Document as sent for signature (PDF)"/><p className="metadata hash">SHA-256 {r.documentSha256}</p></>}
