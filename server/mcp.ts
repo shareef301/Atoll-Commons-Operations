@@ -1,4 +1,4 @@
-import {projectWorkspace,type AccessSession} from '../lib/access.ts';
+import {projectWorkspace,type AccessSession,ACCESS_ROLES} from '../lib/access.ts';
 import {governingBodies,passageKinds,signingTurn} from '../lib/resolutions.ts';
 import {emailAddress,todayMaldives} from '../lib/governance.ts';
 import type {Entry} from '../lib/model.ts';
@@ -16,6 +16,8 @@ export type McpContext={
  resolutionAction:(session:AccessSession,action:ResolutionAction,id:string,args:Record<string,unknown>)=>Promise<{message:string}>;
  /** Asks named workspace users to look at a record (email update, and Telegram for those who turned it on). */
  notify:(session:AccessSession,recordId:string,people:string[])=>Promise<{message:string;notified:unknown[];skipped:unknown[]}>;
+ /** Owner administration: access assignments and switching sample/organization records. */
+ admin:(session:AccessSession,action:'access'|'mode',args:Record<string,unknown>)=>Promise<{message:string}>;
  scopes:string[];origin:string;clientName:string;
 };
 type Json=Record<string,any>;
@@ -52,7 +54,47 @@ const matches=(r:Entry,query:string)=>{const words=query.toLowerCase().split(/\s
 const text=(value:unknown)=>{let s=JSON.stringify(value,null,2);if(s.length>MAX_TEXT)s=s.slice(0,MAX_TEXT)+'\n… (truncated; narrow your request)';return s;};
 const str=(v:unknown,label:string,max=4000)=>{if(typeof v!=='string'||!v.trim()||v.length>max)throw new ToolError(label+' is required (up to '+max+' characters).');return v.trim();};
 
-const WORKSPACE_ACTIONS=['create','project','milestone','record_status','checklist','attach_evidence','response','case','resolve_case','meeting','member_details','reconcile','report','submission','deadline_decision','complete_internal','organization','rule','decision_save','decision_open','decision_respond','decision_close','decision_finalize','communication_save','communication_review','communication_request_review','communication_publish','governance_policy','dues_account','dues_account_correct','dues_payment','dues_reverse','dues_note','committee_group_save','committee_group_archive','letterhead_archive'] as const;
+// Field guide for workspace_action, mirroring the app's own forms. The server
+// rules return a precise message for anything missing or not allowed.
+const ACTION_GUIDE:Record<string,string>={
+ create:'{collection, values}. collection and its values: projects {title, category, description, start, due (YYYY-MM-DD), budget, owner, sponsor, backup (emails)}; milestones {title, projectId, owner, reviewer, due, reviewDue, criteria}; activities {title, date, projectId, location, participants, description, output}; meetings {title, type, date, time, location, quorum, attendees, agenda}; members {title (full name), joined, applicationDate, email, phone, type}; committee {title (office), memberId, date, end, eventType}; transactions {title, date, type, amount, category, projectId}; donations {title, donor, date, amount, restriction}; assets {title, category, date, value, custodian, location}; obligations {title, authority, due, owner, description, checklist}; reports {title, authority, year, due}.',
+ project:'{id, action, ...}. action: approve {approvalRef}, start, pause {reason, reviewDate}, backup {backup email}, plus due/reason for date changes.',
+ milestone:'{id, action, ...}. action: commit; submit {result, fileId}; accept {checks}; return {reason}; block {reason, owner, due}; resolve {reason}; reopen {reason}.',
+ checklist:'{id (obligation), index, done (true/false)}.',
+ attach_evidence:'{collection (organization|members|committee|meetings|obligations|submissions|rules), id, fileId, reason}. fileId must be a file already uploaded in the app.',
+ case:'{milestoneId, owner, due, reason}: opens a recovery case.',
+ resolve_case:'{id, status, reason, date}.',
+ response:'{id (submission), status, reason, fileId}: records an authority response.',
+ submission:'{obligationId or reportId, date, method, reference, fileId}: records a manual filing.',
+ deadline_decision:'{id (obligation), due, reason}.',
+ complete_internal:'{id (obligation), fileId, reason}.',
+ record_status:'{collection (members|assets), id, status, date, reason}.',
+ member_details:'{id (member), values {title, email, phone, address, occupation, reviewNotes, reason}}.',
+ meeting:'{id, present, minutes, resolution, election, confirm}: finalizes a meeting.',
+ reconcile:'{id (transaction), fileId}.',
+ report:'{id, action}. action: save {narrative, noneDeclared}, validate, approve {gate}, lock, revise {reason}.',
+ organization:'{values {name, dhivehi, registration, registeredAt, mira, address}}.',
+ rule:'{id, days, threshold, effective, reason}.',
+ decision_save:'{id (to revise), title, body, kind, due, fileId}: saves an ExCo decision draft.',
+ decision_open:'{id}: asks ExCo to respond.',
+ decision_respond:'{id, version, choice (Agree|Disagree|Abstain), comment}.',
+ decision_close:'{id}.',
+ decision_finalize:'{id, outcome, meetingId, eligible, fileId, confirm}.',
+ communication_save:'{id (to revise), title, body, category}.',
+ communication_request_review:'{id, version, confirm: true}.',
+ communication_review:'{id, version, approve (true|false), reason, confirm: true}.',
+ communication_publish:'{id, version, confirm: true}.',
+ governance_policy:'{review, reason}.',
+ dues_account:'{memberId, opening, startMonth, reason, confirm: true}.',
+ dues_account_correct:'{id, opening, reason, confirm: true}.',
+ dues_payment:'{memberId, amount, transactionId, reason}.',
+ dues_reverse:'{id, reason}.',
+ dues_note:'{id, date, reason}.',
+ committee_group_save:'{id (to revise), title, description, members [{email, name, office}]}.',
+ committee_group_archive:'{id}.',
+ letterhead_archive:'{id}.',
+};
+const WORKSPACE_ACTIONS=['create','project','milestone','record_status','checklist','attach_evidence','response','case','resolve_case','meeting','member_details','reconcile','report','submission','deadline_decision','complete_internal','organization','rule','decision_save','decision_open','decision_respond','decision_close','decision_finalize','communication_save','communication_review','communication_request_review','communication_publish','governance_policy','dues_account','dues_account_correct','dues_payment','dues_reverse','dues_note','committee_group_save','committee_group_archive','letterhead_archive','resolution_supersede'] as const;
 const collectionEnum={type:'string',enum:[...COLLECTIONS],description:'Record type'};
 const readOnly={readOnlyHint:true,destructiveHint:false,openWorldHint:false};
 
@@ -159,10 +201,30 @@ const tools:Tool[]=[
    return ctx.notify(session,str(args.recordId,'Record id',100),args.people.map(String));
   }},
  {name:'workspace_action',title:'Run a workspace action',write:true,
-  description:'Runs any other action the signed-in person may take in the app, with the same rules and audit trail. Read the record first (get_record) to learn its fields, then pass the action type and its fields. Types: '+WORKSPACE_ACTIONS.join(', ')+'. Examples: {"type":"record_status","collection":"milestones","id":"…","status":"Submitted for review"}, {"type":"decision_respond","id":"…","choice":"Agree","comment":"…"}, {"type":"communication_save","title":"…","body":"…","category":"…"}, {"type":"create","collection":"activities","values":{…}}. Confirm anything consequential with the user first. Access and workspace switching are managed only in the app.',
+  description:'Runs any other action the signed-in person may take in the app, with the same rules and audit trail. Read the record first (get_record) to learn its fields, then pass the action type and its fields. Types: '+WORKSPACE_ACTIONS.join(', ')+'. Examples: {"type":"record_status","collection":"milestones","id":"…","status":"Submitted for review"}, {"type":"decision_respond","id":"…","choice":"Agree","comment":"…"}, {"type":"communication_save","title":"…","body":"…","category":"…"}, {"type":"create","collection":"activities","values":{…}}. Confirm anything consequential with the user first. Use describe_action for the fields of each type. To add users or change access use manage_user_access; to switch workspaces use switch_workspace.',
   inputSchema:{type:'object',properties:{type:{type:'string',enum:[...WORKSPACE_ACTIONS]}},required:['type'],additionalProperties:true},
   annotations:{readOnlyHint:false,destructiveHint:true,idempotentHint:false,openWorldHint:true},
   run:async(args,_view,ctx,session)=>{const result=await ctx.runCommand(session,{...args});return {message:result.message,...(result.id?{id:result.id}:{})};}},
+ {name:'describe_action',title:'How to run a workspace action',description:'Returns the fields workspace_action expects for one action type, matching the app\'s own forms. Call it before workspace_action when unsure.',
+  inputSchema:{type:'object',properties:{type:{type:'string',enum:[...WORKSPACE_ACTIONS]}},required:['type'],additionalProperties:false},annotations:readOnly,
+  run:args=>({type:args.type,fields:ACTION_GUIDE[String(args.type)]||'See get_record for the record\'s current fields.',note:'Dates are YYYY-MM-DD. Ids come from search, list_records or get_record. Files cannot be uploaded through this connector; use fileIds already in the app.'})},
+ {name:'list_users',title:'List workspace users',description:'Workspace logins with their role and project scope. Available to the system owner and other full-access roles.',
+  inputSchema:{type:'object',properties:{},additionalProperties:false},annotations:readOnly,available:view=>!!view.permissions.full,
+  run:(_a,view)=>({users:(view.members||[]).map((m:Json)=>({name:m.name,email:m.email,role:m.role,projects:(()=>{try{return JSON.parse(m.projects||'[]')}catch{return []}})(),governance:!!m.governance}))})},
+ {name:'manage_user_access',title:'Add a user or change their access',write:true,
+  description:'System owner only. Adds a workspace login or changes an existing person\'s role and project scope, exactly like Users & access in the app. Setting role "Disabled" removes their access (their records stay). No invitation email is sent: the person signs in with this email. Confirm with the user before calling.',
+  inputSchema:{type:'object',properties:{email:{type:'string'},name:{type:'string'},role:{type:'string',enum:[...ACCESS_ROLES]},
+   projects:{type:'array',items:{type:'string'},description:'Project or report ids, for project roles'},governance:{type:'boolean',description:'Formal governance authority (needs authorityRef)'},
+   authorityRef:{type:'string',description:'Appointment, delegation or verification reference'},committeeId:{type:'string',description:'Current ExCo appointment, required for role "ExCo member"'},
+   memberId:{type:'string',description:'Member profile, required for role "General member"'},expires:{type:'string',description:'YYYY-MM-DD, for an Authorized staff delegation'},
+   dues:{type:'boolean'},duesWrite:{type:'boolean'},communications:{type:'boolean'}},required:['email','role'],additionalProperties:false},
+  annotations:{readOnlyHint:false,destructiveHint:true,idempotentHint:true,openWorldHint:false},available:view=>view.user.role==='System owner',
+  run:async(args,_view,ctx,session)=>ctx.admin(session,'access',args)},
+ {name:'switch_workspace',title:'Switch between sample and organization records',write:true,
+  description:'System owner only. Switches the whole workspace between the sample records and the real organization records, for everyone. Neither set is deleted. Only call when the user explicitly asks to switch.',
+  inputSchema:{type:'object',properties:{mode:{type:'string',enum:['live','sample'],description:'live = organization records'},confirm:{type:'boolean',description:'Must be true'}},required:['mode','confirm'],additionalProperties:false},
+  annotations:{readOnlyHint:false,destructiveHint:true,idempotentHint:true,openWorldHint:false},available:view=>view.user.role==='System owner',
+  run:async(args,_view,ctx,session)=>{if(args.confirm!==true)throw new ToolError('Ask the user to confirm switching the whole workspace, then call again with confirm true.');return ctx.admin(session,'mode',{mode:args.mode});}},
  {name:'create_project_proposal',title:'Create a project proposal',write:true,
   description:'Saves a PROPOSED project. It does not approve or start the project. A qualifying budget creates a pre-start compliance obligation.',
   inputSchema:{type:'object',properties:{title:{type:'string'},category:{type:'string'},description:{type:'string'},start:{type:'string',description:'YYYY-MM-DD'},due:{type:'string',description:'YYYY-MM-DD'},budget:{type:'number',minimum:0},owner:{type:'string',description:'Lead email'},sponsor:{type:'string',description:'Sponsor email'},backup:{type:'string',description:'Deputy email'}},required:['title','description','start','due','budget','owner','sponsor','backup'],additionalProperties:false},
@@ -195,7 +257,7 @@ async function handleOne(message:RpcMessage,ctx:McpContext){
   }
   case 'ping':return rpcResult(id,{});
   case 'tools/list':{
-   const view=projectWorkspace(await ctx.loadSession());
+   await ctx.loadSession(); // Still refuses a disabled or removed account.
    return rpcResult(id,{tools:listedTools(ctx.scopes).map(({name,title,description,inputSchema,annotations})=>({name,title,description,inputSchema,annotations}))});
   }
   case 'tools/call':{

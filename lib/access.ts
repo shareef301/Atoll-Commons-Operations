@@ -1,6 +1,8 @@
 import {seedData,normalizeWorkspace,type WorkspaceData} from './model.ts';
 import {governancePermissions,publicMemberUpdates} from './governance.ts';
 import {isResolutionManager,visibleResolutions,resolutionFileAccess} from './resolutions.ts';
+/** Every role a workspace login can hold. */
+export const ACCESS_ROLES=['System owner','Compliance secretary','Treasurer','Project lead','Project participant','Project sponsor','Continuity deputy','Approver','Auditor','Observer','ExCo member','General member','Authorized staff','Disabled'] as const;
 export type AccessSession={data:WorkspaceData;revision:number;access:{name:string;email:string;role:string;projects:string;governance:number};user:{displayName:string;email:string};members:any[]};
 export const governanceAccess=(s:AccessSession)=>governancePermissions(s.data,{name:s.access.name,role:s.access.role,email:s.user.email});
 export const fullAccess=(s:AccessSession)=>s.access.role==='System owner'||s.access.role==='Compliance secretary';

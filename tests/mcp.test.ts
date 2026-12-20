@@ -21,6 +21,7 @@ const actions:{action:string;id:string;args:Record<string,unknown>}[]=[];
 function ctx(s:AccessSession,scopes=['ops.read']):McpContext{
  return {scopes,origin:'https://ops.example.test',clientName:'ChatGPT',loadSession:async()=>s,
   resolutionAction:async(_sess,action,id,args)=>{actions.push({action,id,args});return {message:'done: '+action};},
+  admin:async(_sess,action,args)=>{actions.push({action:'admin:'+action,id:'',args});return {message:'admin '+action};},
   notify:async(_sess,id,people)=>{actions.push({action:'notify',id,args:{people}});return {message:'notified',notified:[],skipped:[]};},
   runCommand:async(sess,command)=>{const a:Actor={name:sess.user.displayName+' (via ChatGPT)',email:sess.user.email,role:sess.access.role,governance:false,projects:JSON.parse(sess.access.projects),signerDirectory:directory};
    // Mirrors runWorkspaceCommand, which reports rule refusals as AppError.
@@ -120,4 +121,19 @@ test('signing through the connector needs the signer\'s turn and explicit confir
  await call(c,'sign_resolution',{id:'r9',method:'saved',confirm:true});
  assert.deepEqual(actions.at(-1),{action:'sign',id:'r9',args:{method:'saved',typedName:undefined,consent:true}});
  assert.ok((await listed(ctx(session(d,'lead@example.test','Project lead',['ac-01']),['ops.read','ops.write']))).includes('sign_resolution'),'listed for every writing connection; signResolution refuses anyone whose turn it is not');
+});
+
+test('owner administration and the action guide are available through the connector',async()=>{
+ const d=workspace();const owner=ctx(session(d,'owner@example.test','System owner'),['ops.read','ops.write']);
+ const tools=await listed(owner);
+ for(const name of ['manage_user_access','switch_workspace','list_users','describe_action'])assert.ok(tools.includes(name),name);
+ assert.ok(!(await listed(ctx(session(d,'owner@example.test','System owner')))).includes('manage_user_access'),'read-only grant');
+ await call(owner,'manage_user_access',{email:'new@example.test',name:'New Lead',role:'Project lead',projects:['ac-01']});
+ assert.deepEqual(actions.at(-1),{action:'admin:access',id:'',args:{email:'new@example.test',name:'New Lead',role:'Project lead',projects:['ac-01']}});
+ const unconfirmed=await call(owner,'switch_workspace',{mode:'live',confirm:false});assert.equal(unconfirmed.isError,true);
+ await call(owner,'switch_workspace',{mode:'live',confirm:true});assert.deepEqual(actions.at(-1)?.args,{mode:'live'});
+ const lead=ctx(session(d,'lead@example.test','Project lead',['ac-01']),['ops.read','ops.write']);
+ for(const name of ['manage_user_access','switch_workspace','list_users']){const r=await call(lead,name,{email:'x@example.test',role:'Observer',mode:'live',confirm:true});assert.equal(r.isError,true,name);assert.match(r.content[0].text,/role does not allow/);}
+ const guide=(await call(lead,'describe_action',{type:'create'})).structuredContent;assert.match(guide.fields,/milestones \{title, projectId/);
+ const users=(await call(owner,'list_users',{})).structuredContent.users;assert.ok(Array.isArray(users));
 });

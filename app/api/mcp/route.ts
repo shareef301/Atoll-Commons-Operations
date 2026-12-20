@@ -2,6 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {sessionForUser,AppError,type Session} from '@/db/store';
 import {boundedRequest} from '@/server/http';
 import {runWorkspaceCommand,requestAttention} from '@/server/commands';
+import {switchWorkspaceMode,assignMemberAccess} from '@/server/admin';
 import {verifyAccessToken,mcpEnabled,allowedMcpOrigin,issuer} from '@/server/oauth';
 import {handleMcp} from '@/server/mcp';
 import {sendResolution,signResolution,declineSigning,resendRequest,replaceSigner} from '@/server/resolutions';
@@ -30,6 +31,11 @@ export async function POST(request:Request){
    // A fresh, fully access-checked session for every request; never the owner bootstrap.
    loadSession:()=>sessionForUser(user,{bootstrapOwner:false}),
    runCommand:(s,command)=>{if(!grant.scopes.includes('ops.write'))throw new AppError('This connection is read-only.',403);return runWorkspaceCommand(s as Session,command,'mcp-'+randomUUID(),grant.clientName);},
+   admin:async(session,action,args)=>{
+    if(!grant.scopes.includes('ops.write'))throw new AppError('This connection is read-only.',403);
+    const s=session as Session;
+    return {message:action==='mode'?await switchWorkspaceMode(s,String(args.mode),grant.clientName):await assignMemberAccess(s,args,'mcp-'+randomUUID(),grant.clientName)};
+   },
    notify:(session,recordId,people)=>{if(!grant.scopes.includes('ops.write'))throw new AppError('This connection is read-only.',403);return requestAttention(session as Session,recordId,people,'mcp-'+randomUUID(),grant.clientName);},
    // Resolution steps act as the signed-in person; their audit entries name the connected app.
    resolutionAction:(session,action,id,args)=>{
