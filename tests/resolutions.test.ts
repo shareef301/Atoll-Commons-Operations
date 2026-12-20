@@ -219,3 +219,19 @@ test('a signatory who has not signed can be replaced; signatures already given a
  const final=await completeResolution({sent:second.bytes,resolution:r,stamps:r.signers.map((x:any)=>({signerId:x.id,typedName:x.typedName,signedAt:x.signedAt})),events:r.history,organization:d.organization});
  assert.ok((await PDFDocument.load(final)).getPageCount()>(await PDFDocument.load(second.bytes)).getPageCount());
 });
+
+test('a fully signed resolution is superseded, never voided, and its signed copy is kept',()=>{
+ const d=fixture();const old=draft(d);
+ Object.assign(old,{status:'Completed',completedAt:'2026-12-03T05:00:00.000Z',finalFileId:'final1',finalSha256:'b'.repeat(64)});
+ const next=draft(d,{title:'Opening of an operating bank account (corrected)'});
+ assert.throws(()=>applyCommand(d,{type:'resolution_void',id:old.id,reason:'x'},owner),/Mark it as superseded/);
+ assert.throws(()=>applyCommand(d,{type:'resolution_supersede',id:next.id,reason:'x'},owner),/Only a fully signed/);
+ assert.throws(()=>applyCommand(d,{type:'resolution_supersede',id:old.id,reason:'x',replacementId:old.id},owner),/replacement must be/);
+ assert.throws(()=>applyCommand(d,{type:'resolution_supersede',id:old.id,reason:'Corrected wording'},person(5,'General member')));
+ const {message}=applyCommand(d,{type:'resolution_supersede',id:old.id,reason:'Corrected wording',replacementId:next.id},owner);
+ assert.match(message,/superseded by/);
+ assert.equal(old.status,'Superseded');assert.equal(old.replacementId,next.id);assert.equal(next.supersedes,old.id);
+ assert.equal(old.finalFileId,'final1');assert.equal(old.finalSha256,'b'.repeat(64),'the signed copy and fingerprint are untouched');
+ assert.equal(old.history.at(-1).action,'Resolution superseded');
+ assert.throws(()=>applyCommand(d,{type:'resolution_supersede',id:old.id,reason:'again'},owner),/Only a fully signed/);
+});

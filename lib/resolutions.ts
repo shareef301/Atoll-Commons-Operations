@@ -120,7 +120,7 @@ const particularRows=(value:unknown)=>lines(value,'Details table',0).map(line=>{
 
 export function applyResolutionCommand(d:WorkspaceData,c:any,a:ResolutionActor,directory:SignerDirectoryEntry[]=[]):{message:string;id?:string}|null{
  normalizeWorkspace(d);const type=c?.type;
- if(!['letterhead_save','letterhead_archive','resolution_save','resolution_void','committee_group_save','committee_group_archive'].includes(type))return null;
+ if(!['letterhead_save','letterhead_archive','resolution_save','resolution_void','resolution_supersede','committee_group_save','committee_group_archive'].includes(type))return null;
  check(isResolutionManager(d,a),'Governance or compliance secretary access is required for board resolutions.');
 
  if(type==='letterhead_save'){
@@ -197,9 +197,20 @@ export function applyResolutionCommand(d:WorkspaceData,c:any,a:ResolutionActor,d
   record(d,a,r,old?'Resolution draft revised':'Resolution drafted',number+' · '+title);
   return {message:'Draft saved. Preview the PDF, then send it for signature.',id:r.id};
  }
+ if(type==='resolution_supersede'){
+  // A signed resolution is never altered or deleted: it is marked as no longer in force.
+  const r=find(d.resolutions,c.id,'Resolution');
+  check(r.status==='Completed','Only a fully signed resolution can be superseded. Void a draft or one still out for signature instead.');
+  const by=c.replacementId?find(d.resolutions,c.replacementId,'Replacement resolution'):undefined;
+  check(!by||by.id!==r.id&&!['Voided','Declined','Superseded'].includes(by.status),'The replacement must be a draft, out for signature or completed.');
+  r.supersedeReason=required(c.reason,'Reason it is superseded',2000);r.status='Superseded';r.supersededAt=now();r.supersededBy=emailAddress(a.email);r.replacementId=by?.id||null;
+  if(by)by.supersedes=r.id;
+  record(d,a,r,'Resolution superseded',r.supersedeReason+(by?' · replaced by '+by.number:''));
+  return {message:'Marked as superseded'+(by?' by '+by.number:'')+'. The signed PDF and certificate are kept unchanged.'};
+ }
  // resolution_void
  const r=find(d.resolutions,c.id,'Resolution');
- check(['Draft','Out for signature'].includes(r.status),'Completed, declined or voided resolutions are retained unchanged.');
+ check(['Draft','Out for signature'].includes(r.status),r.status==='Completed'?'A fully signed resolution cannot be voided. Mark it as superseded instead.':'Declined or voided resolutions are retained unchanged.');
  r.voidReason=required(c.reason,'Reason for voiding',2000);r.status='Voided';r.voidedAt=now();r.voidedBy=emailAddress(a.email);
  d.mailOutbox.filter(j=>j.kind==='signature'&&j.recordId===r.id&&j.status==='Queued').forEach(j=>{j.status='Cancelled';j.note='Resolution voided.';});
  record(d,a,r,'Resolution voided',r.voidReason);
