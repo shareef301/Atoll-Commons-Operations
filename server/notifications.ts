@@ -47,9 +47,12 @@ type Topic = keyof typeof sections;
 export type Recipient = AccessSession['access'] & { id: string };
 type Target = { topic: Topic; row: Entry };
 type Destination = { section: string; id?: string };
+export const ATTENTION = 'Attention requested';
 const mailbox = (s: string) => /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(s);
 const topics = Object.keys(sections) as Topic[];
 function summary(target: Target, event: History) {
+  if (event.action === ATTENTION)
+    return 'Please take a look: ' + sections[target.topic];
   return Object.hasOwn(actions, event.action)
     ? actions[event.action]
     : sections[target.topic] +
@@ -193,6 +196,8 @@ function relevant(
   if (!view.data[topic].some((r) => r.id === row.id)) return false;
   const named = (...values: unknown[]) =>
     values.some((v) => emailAddress(v) === email);
+  // A direct request reaches only the people named in it who can see the record.
+  if (event.action === ATTENTION) return named(...(event.recipients || []));
   const seat = excoSeat(data, actor);
   switch (topic) {
     case 'projects':
@@ -410,4 +415,118 @@ export function updateMessage(data: WorkspaceData, job: Entry, origin: string) {
     '.\n\nSign in to Atoll Commons Operations to review the update.\n\n' +
     url.href;
   return { subject: 'Atoll Commons · ' + action, text, action, link: url.href };
+}
+
+const NOT_NOTIFIABLE = ['Disabled', 'General member', 'External signatory'];
+const PRIVATE: Partial<Record<Topic, 'dues' | 'exco'>> = {
+  duesAccounts: 'dues',
+  duesPayments: 'dues',
+  decisions: 'exco',
+  communications: 'exco',
+};
+export type AttentionResult = {
+  event: History;
+  notified: { email: string; name: string }[];
+  skipped: { person: string; reason: string }[];
+};
+
+/**
+ * Prepares a direct request for named people to look at one record. Nothing
+ * free-form is sent: email carries only the record type and a link, as for
+ * every other update. Only workspace users who can already see the record are
+ * asked, and the same person is not asked about the same record twice in six
+ * hours. The caller appends the event and saves.
+ */
+export function prepareAttention(
+  s: AccessSession & { members: Recipient[] },
+  recordId: string,
+  people: string[],
+  via?: string,
+  at = new Date(),
+): AttentionResult {
+  const fail = (message: string): never => {
+    throw Object.assign(new Error(message), { status: 400 });
+  };
+  if (NOT_NOTIFIABLE.includes(s.access.role))
+    fail('Your role cannot send requests to other people.');
+  if (!Array.isArray(people) || !people.length || people.length > 10)
+    fail('Name between one and ten people to notify.');
+  const mine = projectWorkspace(s);
+  let target: Target | undefined;
+  for (const topic of topics) {
+    if (topic === 'organization' || topic === 'accessLinks') continue;
+    const row = mine.data[topic].find((r) => r.id === recordId);
+    if (row) {
+      target = { topic, row: s.data[topic].find((r) => r.id === recordId)! };
+      break;
+    }
+  }
+  if (!target) return fail('That record was not found in your view.');
+  const label = sections[target.topic];
+  const recent = s.data.audit.filter(
+    (e) =>
+      e.action === ATTENTION &&
+      e.recordId === recordId &&
+      at.getTime() - Date.parse(e.at) < 6 * 3600000,
+  );
+  const me = emailAddress(s.user.email);
+  const notified: AttentionResult['notified'] = [];
+  const skipped: AttentionResult['skipped'] = [];
+  for (const raw of people) {
+    const person = String(raw ?? '').trim().slice(0, 200);
+    const key = person.toLowerCase();
+    const matches = s.members.filter(
+      (m) =>
+        emailAddress(m.email) === key ||
+        String(m.name || '').trim().toLowerCase() === key,
+    );
+    const skip = (reason: string) => skipped.push({ person, reason });
+    if (matches.length > 1) {
+      skip('More than one person has this name. Use their email.');
+      continue;
+    }
+    const m = matches[0];
+    if (!m) {
+      skip('Not a workspace user.');
+      continue;
+    }
+    const email = emailAddress(m.email);
+    if (email === me) skip('That is you.');
+    else if (notified.some((n) => n.email === email)) continue;
+    else if (NOT_NOTIFIABLE.includes(m.role))
+      skip(m.role === 'Disabled' ? 'Their access is disabled.' : 'Their role only receives approved member updates.');
+    else if (
+      !projectWorkspace({
+        data: { ...s.data, mailOutbox: [], audit: [] },
+        access: m,
+        user: { email, displayName: m.name },
+        members: [],
+        revision: 0,
+      }).data[target.topic as Exclude<Topic, 'organization'>].some((r: Entry) => r.id === recordId)
+    )
+      skip('They cannot see this record.');
+    else if (recent.some((e) => e.recipients?.includes(email)))
+      skip('Already asked about this record in the last six hours.');
+    else notified.push({ email, name: m.name || email });
+  }
+  if (!notified.length)
+    fail(
+      'Nobody could be notified: ' +
+        skipped.map((x) => x.person + ' (' + x.reason + ')').join('; '),
+    );
+  const where = destination(target);
+  const event: History = {
+    id: uid(),
+    at: at.toISOString(),
+    actor: s.user.displayName + (via ? ' (via ' + via + ')' : ''),
+    action: ATTENTION,
+    detail:
+      'Asked ' + notified.map((n) => n.name).join(', ') + ' to look at this ' + label.toLowerCase(),
+    recordId,
+    recipients: notified.map((n) => n.email),
+    requestedBy: me,
+    link: { kind: where.section, id: where.id, label },
+    ...(PRIVATE[target.topic] ? { privacy: PRIVATE[target.topic] } : {}),
+  };
+  return { event, notified, skipped };
 }

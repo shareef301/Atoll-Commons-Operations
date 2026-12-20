@@ -1,5 +1,7 @@
 export type Entry = {id:string;title:string;status:string;[key:string]:any};
-export type History = {id:string;at:string;actor:string;action:string;detail:string;recordId?:string;privacy?:'dues'|'exco'};
+export type History = {id:string;at:string;actor:string;action:string;detail:string;recordId?:string;privacy?:'dues'|'exco';
+ /** 'Attention requested' only: who was asked, by whom, and where the link opens. */
+ recipients?:string[];requestedBy?:string;link?:{kind:string;id?:string;label:string}};
 export type Milestone = Entry & {projectId:string;number:string;owner:string;reviewer:string;due:string;reviewDue:string;criteria:string[];result:string;submittedAt?:string;acceptedAt?:string;evidence?:string;fileId?:string;version:number;blocked?:boolean;blocker?:string;unblockOwner?:string;unblockDue?:string;history:History[]};
 export type WorkspaceData = {organization:{name:string;dhivehi:string;registration:string;registeredAt:string;year:number;mira:string;address:string;timezone:string;fileIds?:string[];notes?:string;email?:string;website?:string};projects:Entry[];milestones:Milestone[];obligations:Entry[];meetings:Entry[];members:Entry[];committee:Entry[];transactions:Entry[];donations:Entry[];assets:Entry[];activities:Entry[];reports:Entry[];submissions:Entry[];files:Entry[];rules:Entry[];audit:History[];cases:Entry[];duesAccounts:Entry[];duesPayments:Entry[];decisions:Entry[];communications:Entry[];accessLinks:Entry[];governanceSettings:Entry[];mailOutbox:Entry[];letterheads:Entry[];resolutions:Entry[];committees:Entry[];savedSignatures:Entry[];telegramLinks:Entry[];mode:'sample'|'live'};
 export type Collection = Exclude<keyof WorkspaceData,'organization'|'mode'|'audit'>;

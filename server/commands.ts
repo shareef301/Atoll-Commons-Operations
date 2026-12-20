@@ -1,6 +1,8 @@
 import {save,AppError,fileAccess,type Session} from '@/db/store';
 import {applyCommand,type Actor} from '@/lib/domain';
-import {mailConfigured} from '@/server/mail-config.mjs';
+import {mailConfigured,updatesConfigured} from '@/server/mail-config.mjs';
+import {prepareAttention} from '@/server/notifications';
+import {telegramEnabled,linkFor} from '@/server/telegram';
 
 export const signerDirectory=(s:Session)=>s.members.map(m=>({email:m.email,name:m.name,role:m.role}));
 
@@ -26,4 +28,17 @@ export async function runWorkspaceCommand(s:Session,c:any,operationId:string,via
  catch(e){throw new AppError(e instanceof Error?e.message:'This action is invalid.')}
  await save(s,operationId);
  return result;
+}
+
+/** Asks named workspace users to look at one record, by email and (if they turned it on) Telegram. */
+export async function requestAttention(s:Session,recordId:string,people:string[],operationId:string,via?:string){
+ let prepared;
+ try{prepared=prepareAttention(s,String(recordId||''),people,via)}
+ catch(e){throw new AppError(e instanceof Error?e.message:'This request is invalid.',(e as {status?:number}).status||400)}
+ s.data.audit.unshift(prepared.event);
+ await save(s,operationId);
+ const live=s.data.mode==='live',email=live&&updatesConfigured(),telegram=live&&telegramEnabled();
+ const notified=prepared.notified.map(n=>({...n,channels:[...(email?['email']:[]),...(telegram&&linkFor(s.data,n.email)?.status==='Active'?['telegram']:[])]}));
+ const message=!live?'Recorded. This is the sample workspace, so no messages were sent.':notified.some(n=>n.channels.length)?'Notified '+notified.map(n=>n.name+(n.channels.length?' ('+n.channels.join(' and ')+')':' (no channel set up)')).join(', ')+'.':'Recorded, but email updates and Telegram are not set up, so nothing was sent.';
+ return {message,notified,skipped:prepared.skipped};
 }
