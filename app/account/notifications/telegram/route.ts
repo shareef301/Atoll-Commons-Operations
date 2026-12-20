@@ -2,7 +2,7 @@ import {session,AppError} from '@/db/store';
 import {sameOrigin} from '@/server/sessions.mjs';
 import {runtimeConfig} from '@/server/config.mjs';
 import {ALERT_CATEGORIES} from '@/lib/notifications';
-import {telegramEnabled,startTelegramLink,updateTelegramLink,sendTelegramTest} from '@/server/telegram';
+import {telegramEnabled,startTelegramLink,updateTelegramLink,sendTelegramTest,telegramProblem} from '@/server/telegram';
 export const dynamic='force-dynamic';
 
 const back=(message:string,error=false)=>new Response(null,{status:303,headers:{Location:runtimeConfig().origin+'/account/notifications?'+(error?'error=':'done=')+encodeURIComponent(message),'Cache-Control':'no-store'}});
@@ -23,6 +23,6 @@ export async function POST(request:Request){
   return back('Choose an action.',true);
  }catch(error){
   console.error('Telegram setting failed:',(error as any)?.description||(error as Error)?.message);
-  return back((error as Error)?.message?.startsWith('Telegram ')?'Telegram did not respond. Try again in a minute.':(error as Error)?.message||'That did not work. Try again.',true);
+  return back(telegramProblem(error),true);
  }
 }

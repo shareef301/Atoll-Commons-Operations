@@ -3,7 +3,7 @@ import {notFound} from 'next/navigation';
 import {Send,BellRing,PauseCircle} from 'lucide-react';
 import {requireUser} from '@/app/auth';
 import {sessionForUser} from '@/db/store';
-import {telegramEnabled,linkFor} from '@/server/telegram';
+import {telegramEnabled,linkFor,botStatus} from '@/server/telegram';
 import {ALERT_CATEGORIES} from '@/lib/notifications';
 import type {Entry} from '@/lib/model';
 export const dynamic='force-dynamic';
@@ -16,6 +16,8 @@ export default async function Notifications({searchParams}:{searchParams:Promise
  const user=await requireUser();const {done,error}=await searchParams;
  let s;try{s=await sessionForUser(user,{bootstrapOwner:false})}catch{notFound()}
  const link=linkFor(s.data,user.email);const live=s.data.mode==='live';
+ // The system owner sees whether the server can reach the bot, so a wrong token is visible without server logs.
+ const owner=['System owner','Compliance secretary'].includes(String(s.access.role));const bot=owner?await botStatus():null;
  const muted=new Set<string>(link?.mutedCategories||[]);
  const connected=!!link?.chatId;const waiting=codeLive(link);
  const action=(name:string,label:string,cls='button small')=><form method="post" action="/account/notifications/telegram"><input type="hidden" name="action" value={name}/><button className={cls} type="submit">{label}</button></form>;
@@ -26,6 +28,7 @@ export default async function Notifications({searchParams}:{searchParams:Promise
   <p className="subtitle">Get a Telegram message when something needs you: a signature, an ExCo response or a draft review. Alerts are off until you connect your own Telegram.</p>
   {done&&<p className="signin-note" aria-live="polite">{done}</p>}
   {error&&<p className="signin-note error" role="alert">{error}</p>}
+  {bot&&<p className={'signin-note'+(bot.ok?'':' error')}>{bot.ok?'Bot check: the server reaches @'+bot.username+'.':'Bot check failed: '+bot.problem}</p>}
   {!live?<p className="signin-note">Telegram alerts work with organization records. Ask the system owner to open them.</p>
   :connected?<>
    <div className={'telegram-status '+(link!.status==='Active'?'on':'off')}>{link!.status==='Active'?<BellRing size={18}/>:<PauseCircle size={18}/>}<div><b>{link!.status==='Active'?'Alerts are on':'Alerts are paused'}</b><small>Connected to {link!.username?'@'+link!.username:link!.firstName||'your Telegram'}{link!.linkedAt?' · since '+new Date(link!.linkedAt).toLocaleDateString('en-GB',{timeZone:'Indian/Maldives'}):''}</small>{link!.note&&<small>{link!.note}</small>}</div></div>

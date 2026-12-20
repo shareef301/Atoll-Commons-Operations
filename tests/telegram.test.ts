@@ -180,3 +180,14 @@ test('a reply button saves the invited person\'s own reply and nobody else\'s',a
  assert.equal(st.state().audit[0].action,'Meeting reply');
  await press(100,'rsvp:'+id+':X');assert.match(tg.calls.at(-1).body.text,/no longer works/);
 });
+
+test('a failed Telegram call says what went wrong, and app messages are not hidden',async()=>{
+ const {telegramProblem,botStatus,telegramApi}=await import('../server/telegram.ts');
+ const reply=(status:number,body:object)=>(async()=>Response.json(body,{status})) as unknown as typeof fetch;
+ assert.match((await botStatus(reply(401,{ok:false,description:'Unauthorized'})) as {problem:string}).problem,/rejected the bot token/);
+ assert.deepEqual(await botStatus(reply(200,{ok:true,result:{username:'atoll_ops_bot'}})),{ok:true,username:'atoll_ops_bot'});
+ const offline=(async()=>{throw new TypeError('fetch failed');}) as unknown as typeof fetch;
+ await assert.rejects(telegramApi('getMe',{},offline),(e:any)=>{assert.match(telegramProblem(e),/did not respond/);return true;});
+ assert.match(telegramProblem(Object.assign(new Error('x'),{status:400,description:'Bad Request: chat not found'})),/chat not found/);
+ assert.equal(telegramProblem(new Error('Telegram alerts are for organization records. Open them first.')),'Telegram alerts are for organization records. Open them first.');
+});
