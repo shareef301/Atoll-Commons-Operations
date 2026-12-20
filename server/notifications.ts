@@ -86,6 +86,9 @@ const actions: Record<string, string> = {
   'Declined to sign': 'Resolution signing stopped',
   'Resolution voided': 'Resolution voided',
   'Resolution superseded': 'Resolution superseded',
+  'Reimbursement recorded': 'An expense was reimbursed',
+  'Marked not reimbursable': 'An expense was marked not reimbursable',
+  'Reimbursement reopened': 'An expense is awaiting reimbursement again',
   Signed: 'Resolution signature recorded',
 };
 

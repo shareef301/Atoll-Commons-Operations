@@ -1,4 +1,4 @@
-import {uid,now,addDays,addMonths,type WorkspaceData,type Entry,type Milestone,type Collection,type History} from './model.ts';
+import {ORG_FUNDS,REIMBURSEMENT_CHOICES,uid,now,addDays,addMonths,type WorkspaceData,type Entry,type Milestone,type Collection,type History} from './model.ts';
 import {applyGovernanceCommand} from './governance.ts';
 import {applyResolutionCommand,type SignerDirectoryEntry} from './resolutions.ts';
 export type Actor={name:string;email:string;role:string;governance:boolean;projects:string[];mailConfigured?:boolean;signerDirectory?:SignerDirectoryEntry[]};
@@ -7,6 +7,15 @@ const text=(v:any,max=10000)=>typeof v==='string'?v.trim().slice(0,max):'';
 const required=(v:any,label:string,max=10000)=>{const s=text(v,max);requireValue(s,label+' is required.');return s};
 const date=(v:any,label:string)=>{const s=required(v,label);requireValue(/^\d{4}-\d{2}-\d{2}$/.test(s)&&new Date(s).toISOString().slice(0,10)===s,label+' must be a valid date.');return s};
 const positive=(v:any,label:string)=>{const n=Number(v);requireValue(Number.isFinite(n)&&n>=0,label+' must be zero or more.');return n};
+/** Who paid an expense and whether the organization owes them. */
+function expensePayer(p:Record<string,unknown>,day:string){
+ const payer=text(p.paidBy,250)||ORG_FUNDS;
+ if(payer===ORG_FUNDS)return {paidBy:ORG_FUNDS,reimbursement:'Not applicable'};
+ const choice=text(p.reimbursement,40)||'To be reimbursed';
+ requireValue((REIMBURSEMENT_CHOICES as readonly string[]).includes(choice),'Choose whether '+payer+' is to be reimbursed.');
+ if(choice==='Already reimbursed')return {paidBy:payer,payerEmail:text(p.payerEmail,250),reimbursement:'Reimbursed',reimbursedAt:day,reimbursementRef:text(p.reimbursementRef,250)||'Reimbursed before it was logged'};
+ return {paidBy:payer,payerEmail:text(p.payerEmail,250),reimbursement:choice==='To be reimbursed'?'To reimburse':'Not reimbursable'};
+}
 const owner=(a:Actor)=>a.role==='System owner';
 const compliance=(a:Actor)=>owner(a)||a.role==='Compliance secretary';
 const finance=(a:Actor)=>compliance(a)||a.role==='Treasurer';
@@ -86,6 +95,8 @@ export function applyCommand(d:WorkspaceData,c:any,a:Actor):{message:string;id?:
    const effective=date(p.date,'Effective date');Object.assign(r,{person:required(p.person,'Appointee',250),date:effective,end:date(p.end,'Term end'),eventType:required(p.eventType,'Change type'),status:'Active'});requireValue(r.end>=effective,'Term end must follow appointment.');const rule=d.rules.find(x=>x.id==='r3');const days=p.eventType==='First election'?(rule?.days??30):(rule?.changeDays??(d.mode==='sample'?15:null));d.obligations.push({id:uid(),title:'Committee notification · '+r.title,status:'Action needed',authority:'Registrar',owner:'Compliance secretary',due:days===null?'':addDays(effective,days),...(days===null?{dueLabel:'Confirm notification deadline'}:{}),ruleId:'r3',committeeId:r.id,description:days===null?'Confirm the notification deadline for this change against the applicable official source.':days+' days from the recorded '+p.eventType.toLowerCase()+'. Review the source rule before live filing.',checklist:[{label:'Confirm appointment and contact details',done:false},{label:'Attach resolution',done:false},{label:'Record submission and proof',done:false}]});
   }
   if(kind==='transactions')Object.assign(r,{date:date(p.date,'Transaction date'),type:p.type==='Income'?'Income':'Expense',amount:positive(p.amount,'Amount'),category:required(p.category,'Category',100),projectId:text(p.projectId,100),status:'Needs receipt'});
+  if(kind==='transactions'&&r.type==='Expense')Object.assign(r,expensePayer(p,r.date));
+  if(kind==='transactions'&&p.fileId){const f=file(d,p.fileId);r.fileId=f.id;r.evidence=f.title;}
   if(kind==='donations'){Object.assign(r,{date:date(p.date,'Donation date'),donor:required(p.donor,'Donor',250),amount:positive(p.amount,'Amount'),restriction:required(p.restriction,'Restrictions',1000),transactionId:uid()});d.transactions.push({id:r.transactionId,title:r.title,date:r.date,type:'Income',amount:r.amount,category:'Donations',status:'Needs receipt',donationId:r.id,projectId:''})}
   if(kind==='assets')Object.assign(r,{date:date(p.date,'Acquisition date'),value:positive(p.value,'Value'),category:required(p.category,'Category',100),custodian:required(p.custodian,'Custodian',250),location:text(p.location,250),status:'In use'});
   if(kind==='obligations')Object.assign(r,{due:date(p.due,'Due date'),authority:required(p.authority,'Authority',100),owner:required(p.owner,'Owner',250),description:required(p.description,'Requirement'),ruleId:text(p.ruleId,100),status:'Action needed',checklist:required(p.checklist,'Checklist').split('\n').filter(Boolean).map(label=>({label,done:false}))});
@@ -114,6 +125,30 @@ export function applyCommand(d:WorkspaceData,c:any,a:Actor):{message:string;id?:
  if(c.type==='checklist'){requireValue(compliance(a),'Compliance access is required.');const o=find(d.obligations,c.id);requireValue(!['Filed','Accepted','Closed'].includes(o.status),'Filed records are immutable.');requireValue(Number.isInteger(c.index)&&!!o.checklist[c.index],'Checklist item not found.');o.checklist[c.index].done=!!c.done;o.status='In progress';event(d,a,'Checklist updated',o.title+' · '+o.checklist[c.index].label,o.id);return {message:'Checklist saved.'}}
  if(c.type==='meeting'){
   requireValue(compliance(a),'Governance record access is required.');const m=find(d.meetings,c.id);requireValue(m.status!=='Finalized','Finalized minutes are read-only. Record a new resolution for corrections.');m.minutes=required(c.minutes,'Minutes');m.resolution=required(c.resolution,'Resolution');const present=positive(c.present,'Present count');requireValue(present>=m.quorum&&m.quorum>0,'The recorded attendance must meet quorum.');requireValue(c.confirm===true,'Confirm that these are the approved minutes.');m.present=present;m.status='Finalized';m.finalizedAt=now();m.history=[event(d,a,'Minutes finalized',m.title,m.id)];if(m.type==='First general meeting'){const o=d.obligations.find(x=>x.id==='o1');if(o){o.status='Closed';o.meetingId=m.id;o.checklist.forEach((x:any)=>x.done=true)}if(c.election===true){const days=d.rules.find(r=>r.id==='r3')?.days??30;d.obligations.push({id:uid(),title:'First committee election notification',status:'Action needed',authority:'Registrar',due:addDays(m.date,days),owner:'Compliance secretary',ruleId:'r3',meetingId:m.id,description:'Calculated from the actual first election date.',checklist:[{label:'Record elected committee members',done:false},{label:'Attach approved election resolution',done:true},{label:'Submit notification and retain proof',done:false}]})}}return {message:'Minutes finalized. Applicable election notification created.'}
+ }
+ if(c.type==='reimbursement'){
+  // An expense someone paid personally. Reimbursing settles what is owed to them; it is not a second expense.
+  requireValue(finance(a),'Finance access is required.');const t=find(d.transactions,c.id);
+  requireValue(t.type==='Expense'&&!!t.paidBy&&t.paidBy!==ORG_FUNDS,'Only an expense paid by a person can be reimbursed.');
+  if(c.action==='paid'){
+   requireValue(t.reimbursement==='To reimburse','This expense is not awaiting reimbursement.');
+   t.reimbursedAt=date(c.date,'Reimbursement date');t.reimbursementRef=required(c.reference,'Payment method and reference',250);
+   if(c.fileId){const f=file(d,c.fileId);t.reimbursementFileId=f.id;}
+   t.reimbursement='Reimbursed';event(d,a,'Reimbursement recorded',t.paidBy+' · '+t.amount+' MVR · '+t.reimbursementRef,t.id);
+   return {message:'Reimbursement to '+t.paidBy+' recorded.'};
+  }
+  if(c.action==='not_reimbursable'){
+   requireValue(t.reimbursement==='To reimburse','Only an expense awaiting reimbursement can be marked not reimbursable.');
+   const reason=required(c.reason,'Reason',1000);t.reimbursement='Not reimbursable';t.reimbursementNote=reason;
+   event(d,a,'Marked not reimbursable',t.paidBy+' · '+reason,t.id);return {message:'Marked as not reimbursable.'};
+  }
+  if(c.action==='reopen'){
+   requireValue(['Not reimbursable','Reimbursed'].includes(t.reimbursement),'This expense is already awaiting reimbursement.');
+   const reason=required(c.reason,'Reason',1000);const was=t.reimbursement;
+   Object.assign(t,{reimbursement:'To reimburse',reimbursedAt:null,reimbursementRef:'',reimbursementFileId:null,reimbursementNote:reason});
+   event(d,a,'Reimbursement reopened','Was '+was.toLowerCase()+' · '+reason,t.id);return {message:'Marked as awaiting reimbursement again.'};
+  }
+  throw new Error('Choose paid, not_reimbursable or reopen.');
  }
  if(c.type==='reconcile'){requireValue(finance(a),'Finance access is required.');const t=find(d.transactions,c.id);requireValue(t.status!=='Reconciled','This transaction is already reconciled.');if(c.fileId){const f=file(d,c.fileId);t.fileId=f.id;t.evidence=f.title}requireValue(t.evidence,'Attach a receipt or transaction evidence first.');t.status='Reconciled';event(d,a,'Transaction reconciled',t.title,t.id);return {message:'Transaction reconciled.'}}
  if(c.type==='report'){

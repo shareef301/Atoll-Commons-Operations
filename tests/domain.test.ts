@@ -16,3 +16,25 @@ test('report lock captures a stable snapshot and blocks ordinary edits',()=>{con
 test('correction cycles preserve approved evidence and original dates',()=>{const d=seedData();const m=d.milestones[1];const accepted=m.acceptedAt;run(d,{type:'milestone',id:'m2',action:'reopen',reason:'Correct a reference link'});assert.equal(m.status,'Changes requested');assert.equal(m.cycles[0].acceptedAt,accepted);assert.equal(m.cycles[0].evidence,'Sources-and-examples.csv');assert.equal(m.due,'2026-09-05')});
 test('finalized election creates due date from the actual meeting date',()=>{const d=seedData();const m=d.meetings[0];m.type='First general meeting';m.date='2026-10-25';run(d,{type:'meeting',id:m.id,minutes:'Minutes approved',resolution:'Committee elected',present:3,confirm:true,election:true});assert.equal(d.obligations.at(-1)?.due,'2026-11-24');assert.equal(d.obligations.find(o=>o.id==='o1')?.status,'Closed');assert.throws(()=>run(d,{type:'meeting',id:m.id,minutes:'replace',resolution:'replace',present:3,confirm:true}),/read-only/)});
 test('unverified recovery output cannot clear a risk',()=>{const d=seedData();run(d,{type:'case',milestoneId:'m4',owner:'Project sponsor',due:'2026-09-11',reason:'Provide access, then review a revised draft.'});assert.throws(()=>run(d,{type:'resolve_case',id:d.cases[0].id,reason:'Looks fine'}),/Verify a new recovery output/)});
+
+test('expenses record who paid and whether the organization owes them',()=>{
+ const d=seedData();const expense=(values:Record<string,unknown>)=>{const {id}=run(d,{type:'create',collection:'transactions',values:{title:'Printing',date:'2026-09-09',amount:250,category:'Supplies',type:'Expense',...values}});return d.transactions.find(t=>t.id===id)!;};
+ const org=expense({});assert.equal(org.paidBy,'Organization funds');assert.equal(org.reimbursement,'Not applicable');
+ const owed=expense({paidBy:'Aisha Ali',payerEmail:'aisha@example.test'});assert.equal(owed.paidBy,'Aisha Ali');assert.equal(owed.reimbursement,'To reimburse');
+ assert.equal(expense({paidBy:'Aisha Ali',reimbursement:'Not reimbursable'}).reimbursement,'Not reimbursable');
+ const already=expense({paidBy:'Aisha Ali',reimbursement:'Already reimbursed'});assert.equal(already.reimbursement,'Reimbursed');assert.equal(already.reimbursedAt,'2026-09-09');
+ assert.throws(()=>expense({paidBy:'Aisha Ali',reimbursement:'Maybe'}),/Choose whether Aisha Ali/);
+ assert.equal(run(d,{type:'create',collection:'transactions',values:{title:'Grant',date:'2026-09-09',amount:500,category:'Grants',type:'Income',paidBy:'Aisha Ali'}}).id&&d.transactions.at(-1)!.paidBy,undefined,'income has no payer');
+ // Paying someone back settles the debt; it is not a second expense.
+ const before=d.transactions.length;
+ assert.throws(()=>run(d,{type:'reimbursement',action:'paid',id:org.id,date:'2026-09-10',reference:'x'}),/paid by a person/);
+ assert.throws(()=>run(d,{type:'reimbursement',action:'paid',id:owed.id,date:'2026-09-10',reference:'x'},{...actor,role:'Project lead',projects:['ac-01']}),/Finance access/);
+ assert.throws(()=>run(d,{type:'reimbursement',action:'paid',id:owed.id,date:'2026-09-10'}),/Payment method and reference is required/);
+ run(d,{type:'reimbursement',action:'paid',id:owed.id,date:'2026-09-10',reference:'BML transfer 4471'});
+ assert.equal(owed.reimbursement,'Reimbursed');assert.equal(owed.reimbursedAt,'2026-09-10');assert.equal(d.transactions.length,before);
+ assert.equal(d.audit[0].action,'Reimbursement recorded');
+ assert.throws(()=>run(d,{type:'reimbursement',action:'paid',id:owed.id,date:'2026-09-10',reference:'again'}),/not awaiting reimbursement/);
+ run(d,{type:'reimbursement',action:'reopen',id:owed.id,reason:'Transfer bounced'});assert.equal(owed.reimbursement,'To reimburse');assert.equal(owed.reimbursedAt,null);
+ run(d,{type:'reimbursement',action:'not_reimbursable',id:owed.id,reason:'Donated as a personal contribution'});assert.equal(owed.reimbursement,'Not reimbursable');
+ assert.throws(()=>expense({paidBy:'Aisha Ali'})&&run(d,{type:'create',collection:'transactions',values:{title:'x',date:'2026-09-09',amount:1,category:'x',type:'Expense',paidBy:'Someone'}},{...actor,role:'Project lead',projects:['ac-01']}),/cannot create/);
+});

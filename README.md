@@ -12,6 +12,7 @@ A private, server-backed operations workspace based on the supplied Atoll Common
 - Project budget threshold and committee-event deadline calculations. Rule versions and explicit deadline decisions retain prior values.
 - Meetings and quorum checks; approved minutes and resolutions lock on finalization.
 - Financial registers, linked funding entries, evidence-gated reconciliation, member and asset lifecycle records.
+- Expense log with who paid (organization funds or a named person) and whether they are owed a reimbursement. Reimbursements are recorded with date and payment reference and settle the amount owed without counting a second expense.
 - Report validation, approval gates, locked source snapshots, retained ZIP review packages, manual submission proof and authority-response history.
 - ZIP packages include printable HTML, CSV finance schedules, JSON source snapshots, supporting evidence and a checksum manifest. Public membership summaries omit personal identifiers.
 - Optimistic concurrency checks and bounded operation-id deduplication prevent stale overwrites and repeated normal record actions.
