@@ -106,3 +106,13 @@ test('a claim made for someone else is theirs to be paid, and its submitter cann
  // Either of them can withdraw it while it waits.
  assert.match(applyCommand(d,{type:'claim_withdraw',id:aishaClaim.id},secretary).message,/withdrawn/);
 });
+
+test('a waiting claim names who can review it, never its claimant or submitter, and only by name and role',()=>{
+ const d=seedData();const {id}=claim(d,treasurer);
+ const members=[{email:owner.email,name:'Owner Person',role:'System owner'},{email:treasurer.email,name:'Hassan Treasurer',role:'Treasurer'},{email:'sec@example.test',name:'Sara Secretary',role:'Compliance secretary'},{email:member.email,name:'Aisha Ali',role:'General member'}];
+ const seen=projectWorkspace({data:d,revision:1,access:{name:treasurer.name,email:treasurer.email,role:'Treasurer',governance:0,projects:'[]'},user:{email:treasurer.email,displayName:treasurer.name},members} as AccessSession);
+ const c=seen.data.claims.find(x=>x.id===id)!;
+ assert.deepEqual(c.waitingOn,[{name:'Owner Person',role:'System owner'},{name:'Sara Secretary',role:'Compliance secretary'}]);
+ applyCommand(d,{type:'claim_review',action:'reject',id,reason:'Duplicate'},owner);
+ assert.equal(view(d,treasurer).data.claims.find(x=>x.id===id)!.waitingOn,undefined,'nothing once decided');
+});

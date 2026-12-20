@@ -67,9 +67,12 @@ export function projectWorkspace(s:AccessSession){let d=structuredClone(normaliz
  const signerDirectory=resolutionManager?s.members.filter((m:any)=>m.role!=='Disabled').map((m:any)=>({email:m.email,name:m.name,role:m.role})):[];
  // Expense claims: finance sees every claim; everyone else only their own.
  const financeView=fullAccess(s)||s.access.role==='Treasurer',me=s.user.email.toLowerCase();
+ const claimReviewers=(s.members||[]).filter((m:any)=>['System owner','Compliance secretary','Treasurer'].includes(m.role)).map((m:any)=>({email:String(m.email).toLowerCase(),name:String(m.name||m.email),role:String(m.role)}));
  d.claims=s.access.role==='Disabled'?[]:(s.data.claims||[]).filter(c=>financeView||String(c.claimantEmail||'').toLowerCase()===me||String(c.submittedBy?.email||'').toLowerCase()===me).map(c=>{
   const t=c.transactionId?s.data.transactions.find(x=>x.id===c.transactionId):undefined;
-  return t?{...c,reimbursement:t.reimbursement,reimbursedAt:t.reimbursedAt||null,reimbursementRef:t.reimbursementRef||'',reimbursementNote:t.reimbursementNote||''}:{...c};
+  // Who a waiting claim is with: the people allowed to review it (names and roles only), never its claimant or submitter.
+  const waitingOn=c.status==='Submitted'?claimReviewers.filter(m=>![c.claimantEmail,c.submittedBy?.email].map(x=>String(x||'').toLowerCase()).includes(m.email)).map(m=>({name:m.name,role:m.role})):undefined;
+  return t?{...c,waitingOn,reimbursement:t.reimbursement,reimbursedAt:t.reimbursedAt||null,reimbursementRef:t.reimbursementRef||'',reimbursementNote:t.reimbursementNote||''}:{...c,waitingOn};
  });
  const claimFiles=s.data.files.filter(f=>f.scope==='claim'&&fileAccess(s,f));
  d.files=[...d.files.filter(f=>f.scope!=='claim'),...claimFiles];
