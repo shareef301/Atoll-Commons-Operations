@@ -59,7 +59,9 @@ const readOnly={readOnlyHint:true,destructiveHint:false,openWorldHint:false};
 const tools:Tool[]=[
  {name:'whoami',title:'Who am I',description:'Shows the signed-in workspace account, its role, the active workspace (sample or organization records) and what this connection is allowed to do.',inputSchema:{type:'object',properties:{},additionalProperties:false},annotations:readOnly,
   run:(_a,view,ctx)=>({email:view.user.email,name:view.user.name,role:view.user.role,workspace:view.data.mode==='sample'?'Sample workspace (illustrative records)':'Organization records',organization:view.data.organization.name,
-   canManageResolutions:!!view.permissions.resolutions,connectionScopes:ctx.scopes,note:'Results include only records this account can see in the Atoll Commons Operations app.'})},
+   canManageResolutions:!!view.permissions.resolutions,connectionScopes:ctx.scopes,
+   server:{version:String(process.env.RAILWAY_GIT_COMMIT_SHA||'local').slice(0,7),tools:listedTools(ctx.scopes).length},
+   actionsAllowedForYourRole:visibleTools(view,ctx.scopes).filter(t=>t.write).map(t=>t.name),note:'Results include only records this account can see in the Atoll Commons Operations app.'})},
  {name:'workspace_overview',title:'Workspace overview',description:'Summarises what needs attention for the signed-in person: their tasks, reviews, signature requests, ExCo responses and upcoming deadlines, plus record counts they can access.',inputSchema:{type:'object',properties:{},additionalProperties:false},annotations:readOnly,
   run:(_a,view)=>{
    const d=view.data,me=emailAddress(view.user.email),today=todayMaldives();
@@ -127,7 +129,6 @@ const tools:Tool[]=[
   description:'Signs a resolution that is waiting for the signed-in person\'s signature, using their saved signature (method "saved") or their typed full name (method "typed"). Only call this when the user has read the resolution and explicitly asked to sign it now. The certificate records that the signature was applied through this connected app.',
   inputSchema:{type:'object',properties:{id:{type:'string'},method:{type:'string',enum:['saved','typed'],description:'"saved" uses the signature saved in the app; "typed" uses typedName'},typedName:{type:'string',description:'Full name, for method "typed"'},confirm:{type:'boolean',description:'Must be true: the user read the resolution and agrees to sign electronically'}},required:['id','method','confirm'],additionalProperties:false},
   annotations:{readOnlyHint:false,destructiveHint:true,idempotentHint:false,openWorldHint:false},
-  available:view=>view.data.resolutions.some(r=>!!signingTurn(r,view.user.email)),
   run:async(args,_view,ctx,session)=>{
    if(args.confirm!==true)throw new ToolError('Ask the user to confirm they read the resolution and agree to sign electronically, then call again with confirm true.');
    const id=str(args.id,'Resolution id',100);const result=await ctx.resolutionAction(session,'sign',id,{method:args.method,typedName:args.typedName,consent:true});
@@ -137,7 +138,6 @@ const tools:Tool[]=[
   description:'Declines a resolution waiting for the signed-in person\'s signature, with a reason. This stops the signing request for everyone.',
   inputSchema:{type:'object',properties:{id:{type:'string'},reason:{type:'string'}},required:['id','reason'],additionalProperties:false},
   annotations:{readOnlyHint:false,destructiveHint:true,idempotentHint:false,openWorldHint:false},
-  available:view=>view.data.resolutions.some(r=>!!signingTurn(r,view.user.email)),
   run:async(args,_view,ctx,session)=>{const id=str(args.id,'Resolution id',100);return ctx.resolutionAction(session,'decline',id,{reason:str(args.reason,'Reason',2000)});}},
  {name:'remind_signatory',title:'Remind a signatory',write:true,
   description:'Sends a fresh signing request to a signatory whose turn it is. For outside signatories this emails a new personal link and the old link stops working.',
@@ -171,7 +171,11 @@ const tools:Tool[]=[
   run:async(args,_view,ctx,session)=>{const result=await ctx.runCommand(session,{type:'create',collection:'projects',values:args});return {id:result.id,message:result.message,review:ctx.origin+'/#project/'+result.id};}},
 ];
 
-function visibleTools(view:View,scopes:string[]){return tools.filter(t=>(!t.write||scopes.includes('ops.write'))&&(!t.available||t.available(view)));}
+// ChatGPT keeps a copy of the tool list from when the connector was added or
+// refreshed, so the list depends only on the consent given (read, or act for
+// you). Whether the person's role allows a tool is checked on every call.
+function listedTools(scopes:string[]){return tools.filter(t=>!t.write||scopes.includes('ops.write'));}
+function visibleTools(view:View,scopes:string[]){return listedTools(scopes).filter(t=>!t.available||t.available(view));}
 
 type RpcMessage={jsonrpc?:string;id?:string|number|null;method?:string;params?:Json};
 const rpcResult=(id:RpcMessage['id'],result:unknown)=>({jsonrpc:'2.0',id,result});
@@ -192,7 +196,7 @@ async function handleOne(message:RpcMessage,ctx:McpContext){
   case 'ping':return rpcResult(id,{});
   case 'tools/list':{
    const view=projectWorkspace(await ctx.loadSession());
-   return rpcResult(id,{tools:visibleTools(view,ctx.scopes).map(({name,title,description,inputSchema,annotations})=>({name,title,description,inputSchema,annotations}))});
+   return rpcResult(id,{tools:listedTools(ctx.scopes).map(({name,title,description,inputSchema,annotations})=>({name,title,description,inputSchema,annotations}))});
   }
   case 'tools/call':{
    const session=await ctx.loadSession();const view=projectWorkspace(session);
