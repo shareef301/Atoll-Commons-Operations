@@ -31,7 +31,7 @@ export function applyCommand(d:WorkspaceData,c:any,a:Actor):{message:string;id?:
   requireValue(!proof.projectId&&!proof.scope?.startsWith('report:')&&proof.scope!=='finance','Use a governance or compliance document.');
   const reason=required(c.reason,'Document purpose / version note');
   r.fileIds=[...new Set([...(r.fileIds||[]),proof.id])];
-  event(d,a,'Supporting document attached',proof.title+' · '+reason,c.id);
+  event(d,a,'Supporting document attached',proof.title+' · '+reason,kind==='organization'?undefined:c.id);
   return {message:'Document attached. Earlier evidence is retained.'};
  }
  if(c.type==='complete_internal'){

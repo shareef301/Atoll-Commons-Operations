@@ -1,8 +1,11 @@
 import {validateAccessLink} from '@/lib/governance';
 import {membership,workspace,switchWorkspace,assignAccess} from '@/server/records.mjs';
 import {readCommand} from '@/server/http';
-import {session,visible,checkOrigin,responseError,AppError} from '@/db/store';
+import {session,visible,checkOrigin,checkRevision,responseError,AppError} from '@/db/store';
 import {runWorkspaceCommand} from '@/server/commands';
+import {queueUpdates} from '@/server/notifications';
+import {testRecipient} from '@/server/mail-config.mjs';
+import {sendOwnerTest} from '@/server/mail-worker.mjs';
 import {uid,now,seedData,addDays,type WorkspaceData} from '@/lib/model';
 export const dynamic='force-dynamic';
 export async function GET(){try{const s=await session();return Response.json(visible(s),{headers:{'Cache-Control':'no-store'}})}catch(e){return responseError(e)}}
@@ -10,7 +13,13 @@ export async function POST(request:Request){try{checkOrigin(request);const s=awa
  if(JSON.stringify(c).length>100000)throw new AppError('This record is too large. Upload long documents as files.');
  if(typeof c.operationId!=='string'||c.operationId.length>100)throw new AppError('Missing operation reference.');
  if((s.data as any).operations?.includes(c.operationId))return Response.json({...visible(s),message:'This change is already saved.'});
- if(c.revision!==s.revision)throw new AppError('Your records have changed in another session. Refresh and try again.',409);
+ checkRevision(s,c.revision);
+ if(c.type==='owner_mail_test'){
+  if(!testRecipient(s))throw new AppError('The owner email test is unavailable.',403);
+  if(Object.keys(c).some(k=>!['type','operationId','revision'].includes(k)))throw new AppError('The test uses only the configured owner address.');
+  try{await sendOwnerTest(s)}catch{throw new AppError('Acceptance is unconfirmed. Check Resend before trying again.',502)}
+  return Response.json({...visible(s),message:'Resend accepted the owner test. Check the mailbox for delivery.'});
+ }
  if(c.type==='mode_switch'){
   if(s.access.role!=='System owner')throw new AppError('Only the system owner can switch workspaces.',403);
   if(!['sample','live'].includes(c.mode)||c.mode===s.data.mode)throw new AppError('Choose the other workspace.');
@@ -32,7 +41,14 @@ export async function POST(request:Request){try{checkOrigin(request);const s=awa
   const governance=!['General member','Authorized staff','Disabled'].includes(p.role)&&p.governance===true?1:0;const ref=String(p.authorityRef||'').trim();if(governance&&ref.length<10)throw new AppError('Record the formal governance appointment or delegation reference.');
   const projects=!['General member','Authorized staff','Disabled','ExCo member'].includes(p.role)&&Array.isArray(p.projects)?p.projects.filter((id:string)=>[...s.data.projects,...s.data.reports].some(x=>x.id===id)):[];
   s.data.accessLinks=s.data.accessLinks.filter(l=>l.email!==email);s.data.accessLinks.push(link);
-  const audit={id:uid(),at:now(),actor:s.user.email,action:'Access assignment recorded',detail:email+' · '+p.role+(governance?' · governance authority: '+ref:'')};s.data.audit.unshift(audit);
+  const audit={id:uid(),at:now(),actor:s.user.email,action:'Access assignment recorded',recordId:link.id,detail:email+' · '+p.role+(governance?' · governance authority: '+ref:'')};s.data.audit.unshift(audit);
+  // Existing accounts only. Creating a login is never an automatic invitation.
+  if(existing&&existing.role!=='Disabled'&&p.role!=='Disabled'){
+   queueUpdates(s.data,[{...existing,email,role:p.role,projects:JSON.stringify(projects),governance}],s.user.email,audit);
+  }
+  // Access changes commit through assignAccess rather than the ordinary save path.
+  const stored=s.data as WorkspaceData & {operations?:string[]};
+  stored.operations=[...(stored.operations||[]).slice(-199),c.operationId];
   const saved=await assignAccess(s.workspaceId,s.revision,s.data,{email,name:String(p.name||email),role:p.role,projects,governance,authority_ref:ref});
   if(!saved)throw new AppError('Another change was saved first. Refresh and try again.',409);
   return Response.json({...visible(await session()),message:'Access assigned. This person can now sign in with the assigned email; no invitation was sent.'});

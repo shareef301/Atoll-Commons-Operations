@@ -31,6 +31,18 @@ export async function saveWorkspace(id,revision,data) {
   if(usesSupabase())return rpc('ops_save_workspace',{p_id:id,p_revision:revision,p_data:data});
   return !!(await database().prepare('UPDATE workspaces SET data = ?, revision = revision + 1 WHERE id = ? AND revision = ?').bind(JSON.stringify(data),id,revision).run()).meta.changes;
 }
+// Mail claims and receipts use the same atomic storage write as human edits.
+// Preserve the last record revision only across consecutive worker writes.
+// Any other write advances storage past the marker and ends that sequence.
+export function recordRevision(data,revision) {
+  const marker=data.mailRevision;
+  return marker?.storage===revision&&Number.isSafeInteger(marker.records)&&marker.records>=0&&marker.records<revision
+    ?marker.records:revision;
+}
+export function saveMailProgress(id,revision,data) {
+  data.mailRevision={records:recordRevision(data,revision),storage:revision+1};
+  return saveWorkspace(id,revision,data);
+}
 export async function switchWorkspace(id,revision,next) {
   if(usesSupabase())return rpc('ops_switch_workspace',{p_id:id,p_revision:revision,p_data:next});
   const sql=database().connection;

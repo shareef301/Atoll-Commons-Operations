@@ -38,10 +38,20 @@ export function emailLoginCode(value: string) {
   return /^OTP-([0-9]{6,10})$/i.exec(value)?.[1] ?? null;
 }
 
+const areas=['dashboard','governance','dues','finance','compliance','resolutions'];
+export function notificationDestination(kind:string,id:string){
+  if(!id&&areas.includes(kind))return '/#'+kind;
+  if(!/^[a-zA-Z0-9-]{1,80}$/.test(id))return null;
+  if(kind==='project'||kind==='report')return '/#'+kind+'/'+id;
+  if(['decisions','communications','resolutions'].includes(kind))return '/#'+kind+'?id='+id;
+  return null;
+}
+
 export function workspaceDestination(value?: string) {
   try {
     const path = decodeURIComponent(value || '');
-    if (/^\/#(decisions|communications|resolutions)\?id=[a-zA-Z0-9-]{1,80}$/.test(path)) return path;
+    const match=/^\/#([a-z]+)(?:(?:\/|\?id=)([a-zA-Z0-9-]{1,80}))?$/.exec(path);
+    if(match&&path===notificationDestination(match[1],match[2]||''))return path;
     // Return to an OAuth consent screen (an MCP client such as ChatGPT connecting).
     if (/^\/oauth\/authorize\?[A-Za-z0-9._~%&=+:/-]{1,1800}$/.test(path) && !path.includes('//', 1)) return path;
   } catch { /* Ignore malformed or expired links. */ }

@@ -23,7 +23,8 @@ export function projectWorkspace(s:AccessSession){let d=structuredClone(normaliz
  d.communications=p.communications?structuredClone(s.data.communications):publicMemberUpdates(s.data,s.user.email);
  d.governanceSettings=p.communications||p.admin?structuredClone(s.data.governanceSettings):[];
  d.accessLinks=p.admin||p.exco?structuredClone(s.data.accessLinks):[];
- d.mailOutbox=p.governance?structuredClone(s.data.mailOutbox):[];
+ // Operational deliveries may refer to records outside the reader's permissions.
+ d.mailOutbox=p.governance?structuredClone(s.data.mailOutbox.filter(j=>j.kind!=='update')):[];
  d.files=d.files.filter(f=>fileAccess(s,f));
  d.audit=d.audit.filter(h=>h.privacy==='dues'?p.dues:h.privacy==='exco'?p.governance:true);
  if(p.exco){for(const key of ['members','committee','meetings','obligations','submissions','rules'] as const)d[key]=structuredClone(s.data[key]);}
@@ -48,5 +49,6 @@ export function projectWorkspace(s:AccessSession){let d=structuredClone(normaliz
  d.files=[...d.files.filter(f=>!String(f.scope||'').startsWith('resolution:')&&f.scope!=='signature'),...resolutionFiles];
  const signerDirectory=resolutionManager?s.members.filter((m:any)=>m.role!=='Disabled').map((m:any)=>({email:m.email,name:m.name,role:m.role})):[];
  delete (d as any).operations;
+ delete (d as WorkspaceData & {mailRevision?:unknown}).mailRevision;
  return {data:d,revision:s.revision,user:{name:s.user.displayName,email:s.user.email,role:s.access.role,governance:!!s.access.governance},members:fullAccess(s)?s.members:[],signerDirectory,permissions:{full:fullAccess(s),finance:fullAccess(s)||s.access.role==='Treasurer',...p,resolutions:resolutionManager,mailConfigured:false}};
 }

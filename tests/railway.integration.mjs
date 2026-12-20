@@ -22,8 +22,14 @@ const reserve=createServer();reserve.listen(0,'127.0.0.1');await once(reserve,'l
 const port=reserve.address().port;await new Promise(resolve=>reserve.close(resolve));
 const base='http://127.0.0.1:'+port;
 let server,logs='',sql,checks=0;
-async function start() {
-  server=spawn(process.execPath,['scripts/start.mjs'],{cwd:app,env:{...process.env,NODE_ENV:'production',AUTH_MODE:'google',APP_URL:origin,DATA_DIR:data,OWNER_EMAIL:owner,GOOGLE_CLIENT_ID:'integration-test.apps.googleusercontent.com',GOOGLE_CLIENT_SECRET:'disposable-test-placeholder',PORT:String(port),HOST:'127.0.0.1',RAILWAY_ENVIRONMENT_ID:'test',RAILWAY_VOLUME_MOUNT_PATH:data},stdio:['ignore','pipe','pipe']});
+const capture=join(root,'resend.ndjson');
+async function start(withMail=false) {
+  const options=['--import',join(source,'tests/mock-resend.mjs')];
+  const notificationEnv={
+    STORAGE_BACKEND:'sqlite',MAIL_ENABLED:String(withMail),MAIL_UPDATES_ENABLED:String(withMail),
+    RESEND_API_KEY:'test-placeholder',MAIL_FROM:'ops@example.test',MAIL_REPLY_TO:'help@example.test',TEST_OUTBOX:withMail?capture:capture+'.owner',
+  };
+  server=spawn(process.execPath,[...options,'scripts/start.mjs'],{cwd:app,env:{...process.env,...notificationEnv,NODE_ENV:'production',AUTH_MODE:'google',APP_URL:origin,DATA_DIR:data,OWNER_EMAIL:owner,GOOGLE_CLIENT_ID:'integration-test.apps.googleusercontent.com',GOOGLE_CLIENT_SECRET:'disposable-test-placeholder',PORT:String(port),HOST:'127.0.0.1',RAILWAY_ENVIRONMENT_ID:'test',RAILWAY_VOLUME_MOUNT_PATH:data},stdio:['ignore','pipe','pipe']});
   server.stdout.on('data',chunk=>{logs+=chunk});server.stderr.on('data',chunk=>{logs+=chunk});
   const deadline=Date.now()+20000;
   while(Date.now()<deadline){
@@ -60,7 +66,7 @@ try {
   const forged=await fetch(base+'/auth/callback?code=fake&state=fake',{redirect:'manual'});assert.equal(forged.status,303);assert.equal(forged.headers.get('location'),origin+'/signin?error=signin');checks++;
   const flow=await runWorkflow({base,origin,actor:ownerActor,scopedActor:peer});checks+=flow.checks;
   async function command(payload,who=ownerActor,expected=200){
-    const response=await fetch(base+'/api/workspace',{method:'POST',headers:{Cookie:who.cookie,Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({...payload,revision:flow.state.revision,operationId:randomUUID()})});
+    const response=await fetch(base+'/api/workspace',{method:'POST',headers:{Cookie:who.cookie,Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({revision:flow.state.revision,operationId:randomUUID(),...payload})});
     const result=await response.json();assert.equal(response.status,expected,JSON.stringify(result));if(expected===200)flow.state=result;return result;
   }
   await command({type:'create',collection:'members',values:{title:'Private general member fixture',email:general.email}});const memberId=flow.state.id;
@@ -88,6 +94,75 @@ try {
   assert.equal(restoredDb.connection.prepare('SELECT revision FROM workspaces WHERE id = ?').get(ownerActor.id).revision,state.revision);
   const manifest=JSON.parse(await readFile(join(backup,'manifest.json'),'utf8'));assert.ok(manifest.files.length>=3);restoredDb.close();checks++;
   await assert.rejects(()=>restoreBackup(backup,restored),/empty data directory/);checks++;
+  // Prove the production build queues a single delivery with its committed edit.
+  // The child has only fixture mail settings and a stub that never sends traffic.
+  await command({type:'owner_mail_test'},ownerActor,403);
+  await command({type:'mode_switch',mode:'live'});
+  assert.equal(flow.state.permissions.updateMail.testTo,owner);
+  assert.equal(flow.state.permissions.updateMail.pendingRequests,0);
+  await command({type:'owner_mail_test'},peer,403);
+  await command({type:'owner_mail_test',to:'not-authorized@example.test'},ownerActor,400);
+  const probe=await command({type:'owner_mail_test'});
+  assert.equal(probe.permissions.updateMail.enabled,false);
+  assert.equal(probe.permissions.updateMail.queued,0);
+  assert.equal(probe.permissions.mailConfigured,false);
+  const probeCalls=(await readFile(capture+'.owner','utf8')).trim().split('\n').map(s=>JSON.parse(s));
+  assert.equal(probeCalls.length,1);
+  assert.match(probeCalls[0].key,/^atoll-owner-test-/);
+  await stop();await start(true);
+  await command({type:'owner_mail_test'},ownerActor,403);
+  checks+=5;
+  const project=await command({type:'create',collection:'projects',values:{
+    title:'Secret fixture',description:'Private details',owner:peer.email,sponsor:owner,
+    backup:'unassigned@example.test',budget:500,start:'2027-01-01',due:'2027-02-28'}});
+  assert.equal(project.permissions.updateMail.enabled,true);
+  assert.equal(project.permissions.updateMail.queued,0,'the lead lacks project access');
+  const grant={type:'member_access',revision:project.revision,operationId:randomUUID(),values:{name:'Fixture lead',email:peer.email,role:'Project lead',projects:[project.id]}};
+  const assigned=await command(grant);
+  assert.equal(assigned.permissions.updateMail.queued,1);
+  const repeated=await command(grant);
+  assert.equal(repeated.revision,assigned.revision);
+  assert.equal(repeated.permissions.updateMail.queued,1);checks++;
+  const edit={type:'create',collection:'milestones',revision:assigned.revision,operationId:randomUUID(),values:{
+   title:'Secret fixture',projectId:project.id,owner:peer.email,reviewer:owner,
+   criteria:'Private criteria',due:'2027-01-05',reviewDue:'2027-01-09'}};
+  const result=await command(edit);
+  assert.equal(result.permissions.updateMail.queued,2);
+  assert.deepEqual(result.data.mailOutbox,[],'routing addresses never reach the workspace');
+  const duplicate=await command(edit);
+  assert.equal(duplicate.permissions.updateMail.queued,2);
+  assert.equal(duplicate.revision,result.revision);
+  const restricted=await (await fetch(base+'/api/workspace',{headers:{Cookie:peer.cookie}})).json();
+  assert.equal(restricted.permissions.updateMail,undefined);assert.deepEqual(restricted.data.mailOutbox,[]);
+  const toProject=await fetch(base+'/open?kind=project&id='+project.id,{headers:{Cookie:peer.cookie},redirect:'manual'});
+  assert.equal(toProject.headers.get('location'),origin+'/#project/'+project.id);
+  checks+=5;
+  // Worker startup drains the durable queue after restart.
+  await stop();await start(true);
+  let stats;
+  for(let i=0;i<50;i++){
+    const snapshot=await (await fetch(base+'/api/workspace',{headers:{Cookie:ownerActor.cookie}})).json();
+    stats=snapshot.permissions.updateMail;
+    if(stats.accepted===2)break;
+    await new Promise(resolve=>setTimeout(resolve,100));
+  }
+  assert.equal(stats.queued,0);assert.equal(stats.accepted,2);
+  const captured=(await readFile(capture,'utf8')).trim().split('\n').map(s=>JSON.parse(s));
+  assert.equal(captured.length,2);
+  assert.equal(new Set(captured.map(x=>x.key)).size,2);
+  assert.ok(captured.some(x=>x.text.includes('kind=project&id='+project.id)));
+  checks+=3;
+  // The browser still holds the revision from before the worker processed its queue.
+  // That edit should succeed, but two genuine edits to the same revision must conflict.
+  const meeting={type:'create',collection:'meetings',revision:result.revision,values:{
+    title:'Private meeting',type:'Executive committee',date:'2027-02-20',location:'Male',
+    quorum:2,agenda:'Private agenda',attendees:'Fixture'}};
+  const afterDelivery=await command(meeting);
+  assert.equal(afterDelivery.permissions.updateMail.accepted,2);
+  assert.equal(afterDelivery.permissions.updateMail.queued,0);
+  assert.equal(afterDelivery.data.mailRevision,undefined);
+  await command(meeting,ownerActor,409);
+  checks+=2;
   sql.connection.prepare('UPDATE auth_sessions SET expires_at=0 WHERE identity_id=?').run(peer.id);
   assert.equal((await fetch(base+'/api/workspace',{headers:{Cookie:peer.cookie}})).status,401);checks++;
   const logout=await fetch(base+'/auth/logout',{method:'POST',headers:{Cookie:ownerActor.cookie,Origin:origin},redirect:'manual'});assert.equal(logout.status,303);assert.match(logout.headers.get('set-cookie'),/Secure/);assert.match(logout.headers.get('set-cookie'),/HttpOnly/);assert.equal((await fetch(base+'/api/workspace',{headers:{Cookie:ownerActor.cookie}})).status,401);checks++;

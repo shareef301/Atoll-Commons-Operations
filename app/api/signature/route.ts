@@ -1,5 +1,5 @@
 import {boundedRequest} from '@/server/http';
-import {session,visible,checkOrigin,responseError,AppError} from '@/db/store';
+import {session,visible,checkOrigin,checkRevision,responseError,AppError} from '@/db/store';
 import {saveSignature,forgetSignature,savedSignatureImage} from '@/server/resolutions';
 export const dynamic='force-dynamic';
 
@@ -16,7 +16,7 @@ export async function POST(request:Request){
   let c:any;try{c=await (await boundedRequest(request,600000)).json()}catch(e){if(e instanceof AppError)throw e;throw new AppError('Enter a valid request.')}
   if(typeof c?.operationId!=='string'||c.operationId.length>100)throw new AppError('Missing operation reference.');
   if((s.data as any).operations?.includes(c.operationId))return Response.json({...visible(s),message:'This change is already saved.'});
-  if(c.revision!==s.revision)throw new AppError('Your records have changed in another session. Refresh and try again.',409);
+  checkRevision(s,c.revision);
   const result=c.action==='forget'?await forgetSignature(s,c.operationId):c.action==='save'?await saveSignature(s,c,c.operationId):(()=>{throw new AppError('Choose an action.')})();
   return Response.json({...visible(s),...result});
  }catch(e){return responseError(e)}

@@ -218,6 +218,6 @@ export async function externalSigning(token:unknown){
  const r=data.resolutions.find(x=>x.id===parsed.resolutionId);const signer=r?.signers.find((x:any)=>x.id===parsed.signerId);
  if(!r||!signingLinkValid(r.id,signer,parsed.code))throw invalid;
  const access:Access={...owner,id:'external:'+signer.id,email:signer.email,name:signer.name,role:'External signatory',projects:'[]',governance:0,authority_ref:''};
- const s:Session={workspaceId:owner.workspace_id,revision:row.revision,data,access,user:{userId:'external:'+signer.id,displayName:signer.name,email:signer.email},members:[]};
+ const s:Session={workspaceId:owner.workspace_id,revision:row.revision,data,access,user:{userId:'external:'+signer.id,displayName:signer.name,email:signer.email},members:[],auditHead:data.audit[0]?.id};
  return {s,r,signer};
 }

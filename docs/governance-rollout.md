@@ -23,7 +23,7 @@ Open **Membership dues**, select a person and choose **Confirm opening balance**
 
 ## Email activation on Railway
 
-The implementation uses the Resend email API. Provider selection and account setup still require the organization's confirmation. Supabase sign-in mail is a separate service and is not changed by these variables.
+Operations uses Resend. Review the [notification rules and activation checks](notifications.md) before enabling delivery. Automatic record updates require a separate switch. Supabase sign-in mail is a separate service and is unchanged by these variables.
 
 1. In Resend, verify a sending domain controlled by Atoll Commons using the provider's required DNS records. Keep the existing mailbox receiving mail. Obtain a sending-only API key through the provider's dashboard.
 2. Add Railway runtime variables: `RESEND_API_KEY` (secret), `MAIL_FROM` (verified sender email), `MAIL_REPLY_TO` (monitored help mailbox), and `MAIL_ENABLED=true`. Keep `APP_URL=https://ops.atollcommons.org`. Never commit credentials or put them in browser/public variables.
