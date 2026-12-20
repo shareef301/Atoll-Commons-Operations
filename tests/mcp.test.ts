@@ -80,7 +80,7 @@ test('drafting a resolution through MCP goes through the same rules and stays a 
 test('every app action is available to a writing connection, with the same rules',async()=>{
  const d=workspace();const owner=ctx(session(d,'owner@example.test','System owner'),['ops.read','ops.write']);
  const tools=await listed(owner);
- for(const name of ['void_resolution','send_resolution_for_signature','remind_signatory','replace_signatory','workspace_action','notify_people'])assert.ok(tools.includes(name),name);
+ for(const name of ['void_resolution','send_resolution_for_signature','remind_signatory','replace_signatory','workspace_action','notify_people','supersede_resolution'])assert.ok(tools.includes(name),name);
  const notified=await call(owner,'notify_people',{recordId:'ac-01',people:['lead@example.test']});
  assert.equal(notified.isError,undefined);assert.deepEqual(actions.at(-1),{action:'notify',id:'ac-01',args:{people:['lead@example.test']}});
  const readOnly=await listed(ctx(session(d,'owner@example.test','System owner')));

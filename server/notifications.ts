@@ -85,6 +85,7 @@ const actions: Record<string, string> = {
   'All signatures complete': 'All resolution signatures received',
   'Declined to sign': 'Resolution signing stopped',
   'Resolution voided': 'Resolution voided',
+  'Resolution superseded': 'Resolution superseded',
   Signed: 'Resolution signature recorded',
 };
 
@@ -278,7 +279,7 @@ function relevant(
       const internal = row.signers?.some(
         (s: Entry) => s.kind !== 'external' && named(s.email),
       );
-      const terminal = ['Completed', 'Declined', 'Voided'].includes(row.status);
+      const terminal = ['Completed', 'Declined', 'Voided', 'Superseded'].includes(row.status);
       return (
         (p.resolutions &&
           (p.full ||
