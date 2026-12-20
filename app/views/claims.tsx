@@ -2,6 +2,7 @@
 import {useState} from 'react';
 import {Plus,Receipt,ShieldCheck,ArrowRight} from 'lucide-react';
 import {Sheet,SheetContent,SheetHeader,SheetTitle,SheetDescription} from '@/components/ui/sheet';
+import {Popover,PopoverTrigger,PopoverContent} from '@/components/ui/popover';
 import {useApp,Button,PageTitle,Status,TabBar,EmptyState,DataTable,Notice,FileLink,Facts,f} from '../ui';
 import {formatDate,money,type Entry} from '@/lib/model';
 
@@ -15,6 +16,19 @@ export function claimState(c:Entry){
  return c.reimbursement==='Reimbursed'?'Reimbursed':c.reimbursement==='Not reimbursable'?'Not reimbursable':'To reimburse';
 }
 const owed=(c:Entry)=>claimState(c)==='To reimburse';
+
+/** The claim's status; a waiting claim opens a list of who can review it. */
+function ClaimStatus({claim}:{claim:Entry}){
+ const state=claimState(claim);const people:{name:string;role:string}[]=claim.waitingOn||[];
+ if(claim.status!=='Submitted')return <Status value={state}/>;
+ return <Popover><PopoverTrigger className="status-trigger" onClick={e=>e.stopPropagation()} aria-label={state+': show who can review it'}><Status value={state}/></PopoverTrigger>
+  <PopoverContent className="waiting-popover" align="start" onClick={e=>e.stopPropagation()}>
+   <b>Waiting for review by</b>
+   {people.length?<ul>{people.map(p=><li key={p.name+p.role}><span className="avatar">{p.name.split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase()}</span><span>{p.name}<small>{p.role}</small></span></li>)}</ul>
+    :<p>Nobody can review it yet: no one else has the Treasurer, System owner or Compliance secretary role.</p>}
+   <small>Any one of them can approve or decline it. Waiting since {formatDate(claim.submittedAt,true)}.</small>
+  </PopoverContent></Popover>;
+}
 
 /** Expense claims: anyone asks to be paid back; the Treasurer reviews. */
 export function Claims(){
@@ -58,11 +72,11 @@ export function Claims(){
    ...(tab==='mine'&&!mine.some(forOthers)?[]:[{label:'Claimed by',render:(c:Entry)=><div className="table-title">{c.claimant}{c.submittedBy&&<small>Submitted by {c.submittedBy.name}</small>}</div>}]),
    {label:'Date paid',render:c=>formatDate(c.date)},
    {label:'Amount',render:c=>money(c.approvedAmount??c.amount)},
-   {label:'Status',render:c=><Status value={claimState(c)}/>},
+   {label:'Status',render:c=><ClaimStatus claim={c}/>},
   ]}/>:<EmptyState title={tab==='review'?'No claims waiting for review':'No expense claims yet'} description={tab==='review'?undefined:'When you pay for something for the organization, claim it back here with the receipt.'} action={tab==='review'?undefined:<Button onClick={submit}><Receipt size={16}/> Claim an expense</Button>}/>}
   <Sheet open={!!selected} onOpenChange={v=>{if(!v)setOpen('')}}><SheetContent className="record-sheet"><SheetHeader><SheetTitle>{selected?.title}</SheetTitle><SheetDescription>Expense claim · {selected?.claimant}</SheetDescription></SheetHeader>
    {selected&&<div className="sheet-body">
-    <Status value={claimState(selected)}/>
+    <ClaimStatus claim={selected}/>
     <Facts items={[['Claimed by',selected.claimant],...(selected.submittedBy?[['Submitted by',selected.submittedBy.name+' on their behalf'] as [string,string]]:[]),['Date paid',formatDate(selected.date,true)],['Amount claimed',money(selected.amount)],
      ...(selected.status==='Approved'&&selected.approvedAmount!==selected.amount?[['Amount approved',money(selected.approvedAmount)] as [string,string]]:[]),
      ['Category',selected.category],['Submitted',formatDate(selected.submittedAt,true)],
